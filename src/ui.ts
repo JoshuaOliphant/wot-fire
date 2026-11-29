@@ -39,6 +39,7 @@ let selected: string | null = null;
 let marching = false;
 let battle: BattleState | null = null;
 let toast = '';
+let centerOn: string | null = null;
 let root: HTMLElement;
 
 // ---------- persistence ----------
@@ -179,7 +180,7 @@ function mapSvg(state: GameState): string {
 function provincePanel(state: GameState): string {
   if (!selected) {
     return `<div class="panel"><p class="muted">Select a province on the map. Each of your provinces can take one action per season.
-      Provinces with a glowing ring are still waiting for orders.</p></div>`;
+      Provinces with a glowing ring are still waiting for orders. On a phone, drag the map to pan.</p></div>`;
   }
   const p = state.provinces[selected];
   const mine = p.owner === state.player;
@@ -188,14 +189,14 @@ function provincePanel(state: GameState): string {
   const actions = mine ? actionButtons(state, p) : '';
   return `<div class="panel">
     <h2 style="--fill:${color(p.owner)}"><span class="swatch"></span>${esc(p.name)}</h2>
-    <p class="muted">${ownerName(state, p.owner)}${truce ? ` · truce ${truce} season${truce > 1 ? 's' : ''}` : ''}${p.acted && mine ? ' · orders given' : ''}</p>
+    <p class="muted owner">${ownerName(state, p.owner)}${truce ? ` · truce ${truce} season${truce > 1 ? 's' : ''}` : ''}${p.acted && mine ? ' · orders given' : ''}</p>
     <dl class="stats">
       <div><dt>Soldiers</dt><dd>${p.troops}</dd></div>
       <div><dt>Wealth</dt><dd>${p.wealth}</dd></div>
       <div><dt>Walls</dt><dd>${'▮'.repeat(p.defense)}${'▯'.repeat(3 - p.defense)}</dd></div>
       <div><dt>Loyalty</dt><dd>${p.loyalty}</dd></div>
     </dl>
-    ${heroes.length ? `<ul class="heroes">${heroes.map(heroChip).join('')}</ul>` : '<p class="muted">No lords stationed here.</p>'}
+    ${heroes.length ? `<ul class="heroes">${heroes.map(heroChip).join('')}</ul>` : '<p class="muted nolords">No lords stationed here.</p>'}
     ${actions}
   </div>`;
 }
@@ -353,6 +354,9 @@ function startScreen() {
 
 function render() {
   if (!s) return startScreen();
+  // innerHTML rebuilds the map, so carry the pan position across renders
+  const prev = root.querySelector<HTMLElement>('.map-wrap');
+  const scroll = prev ? [prev.scrollLeft, prev.scrollTop] : null;
   root.innerHTML = `<div class="game">
     ${header(s)}
     <main>
@@ -363,6 +367,16 @@ function render() {
     ${modal ? `<div class="overlay">${modal}</div>` : ''}
   </div>`;
   toast = '';
+  const wrap = root.querySelector<HTMLElement>('.map-wrap')!;
+  if (centerOn) {
+    const p = s.provinces[centerOn];
+    const scale = wrap.scrollWidth / W;
+    wrap.scrollLeft = p.x * scale - wrap.clientWidth / 2;
+    wrap.scrollTop = p.y * scale - wrap.clientHeight / 2;
+    centerOn = null;
+  } else if (scroll) {
+    [wrap.scrollLeft, wrap.scrollTop] = scroll;
+  }
   const range = root.querySelector<HTMLInputElement>('#send');
   range?.addEventListener('input', () => (root.querySelector('#sendv')!.textContent = range.value));
 }
@@ -380,10 +394,15 @@ function onClick(e: MouseEvent) {
       s = newGame(actEl!.dataset.f as FactionId);
       buildGeometry(s);
       selected = s.factions[s.player].capital;
+      centerOn = selected;
       save();
     } else if (act === 'continue') {
       s = loadSave();
-      if (s) buildGeometry(s);
+      if (s) {
+        buildGeometry(s);
+        selected = s.factions[s.player].capital;
+        centerOn = selected;
+      }
     }
     return render();
   }
