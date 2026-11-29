@@ -1,0 +1,483 @@
+import { ADJ, TAVEREN, TOWER_RECRUITS } from './data';
+import type { ArmySide, BattleState, FactionId, GameState, Hero, Owner, Province, Season, Stance } from './types';
+import { SEASONS } from './types';
+
+// ---------- randomness (seeded, stored in state so games replay deterministically) ----------
+
+export function rand(s: GameState): number {
+  let t = (s.rngState = (s.rngState + 0x6d2b79f5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function between(s: GameState, lo: number, hi: number): number {
+  return lo + (hi - lo) * rand(s);
+}
+
+// ---------- queries ----------
+
+export const season = (s: GameState): Season => SEASONS[s.seasonIndex];
+export const dateLabel = (s: GameState) => `${season(s)}, ${s.year} NE`;
+
+export const COSTS = { recruit: 30, develop: 40, fortify: 50, feast: 20, petition: 100 } as const;
+export const RECRUIT_AMOUNT = 25;
+export const MAX_TROOPS = 250;
+
+export function log(s: GameState, msg: string) {
+  s.log.push(`[${season(s).slice(0, 2)} ${s.year}] ${msg}`);
+  if (s.log.length > 200) s.log.splice(0, s.log.length - 200);
+}
+
+export function ownerName(s: GameState, o: Owner): string {
+  return o === 'neutral' ? 'Independent' : s.factions[o].name;
+}
+
+export function heroesAt(s: GameState, provinceId: string): Hero[] {
+  const p = s.provinces[provinceId];
+  return Object.values(s.heroes).filter((h) => h.location === provinceId && h.owner === p.owner);
+}
+
+/** Heroes stationed in a province, strongest commander first. */
+export function bestHero(s: GameState, provinceId: string): Hero | null {
+  const hs = heroesAt(s, provinceId);
+  if (!hs.length) return null;
+  return hs.sort((a, b) => b.war + b.power * 0.5 - (a.war + a.power * 0.5))[0];
+}
+
+export function provincesOf(s: GameState, o: Owner): Province[] {
+  return Object.values(s.provinces).filter((p) => p.owner === o);
+}
+
+export function strength(s: GameState, o: Owner): number {
+  return provincesOf(s, o).reduce((n, p) => n + p.troops, 0);
+}
+
+const truceKey = (a: Owner, b: Owner) => [a, b].sort().join('|');
+export function truceLeft(s: GameState, a: Owner, b: Owner): number {
+  return s.truces[truceKey(a, b)] ?? 0;
+}
+
+export function isHostile(s: GameState, a: Owner, b: Owner): boolean {
+  if (a === b) return false;
+  return truceLeft(s, a, b) <= 0;
+}
+
+export function neighbors(id: string): string[] {
+  return ADJ[id] ?? [];
+}
+
+export function canAct(s: GameState, provinceId: string, who: FactionId): boolean {
+  const p = s.provinces[provinceId];
+  return !!p && p.owner === who && !p.acted && !s.winner;
+}
+
+// ---------- province actions (each one uses the province's action for the season) ----------
+
+export type ActionResult = { ok: true } | { ok: false; reason: string };
+const fail = (reason: string): ActionResult => ({ ok: false, reason });
+const ok: ActionResult = { ok: true };
+
+function spend(s: GameState, who: FactionId, gold: number): boolean {
+  if (s.factions[who].gold < gold) return false;
+  s.factions[who].gold -= gold;
+  return true;
+}
+
+export function recruit(s: GameState, provinceId: string): ActionResult {
+  const p = s.provinces[provinceId];
+  const who = p.owner as FactionId;
+  if (!canAct(s, provinceId, who)) return fail('This province has already acted.');
+  if (who === 'shadow') return fail('The Shadow does not recruit. It spawns.');
+  if (p.troops >= MAX_TROOPS) return fail('The barracks are full.');
+  if (!spend(s, who, COSTS.recruit)) return fail('Not enough gold.');
+  const amount = Math.round(RECRUIT_AMOUNT * (0.6 + p.loyalty / 250));
+  p.troops = Math.min(MAX_TROOPS, p.troops + amount);
+  p.loyalty = Math.max(0, p.loyalty - 3);
+  p.acted = true;
+  return ok;
+}
+
+export function develop(s: GameState, provinceId: string): ActionResult {
+  const p = s.provinces[provinceId];
+  const who = p.owner as FactionId;
+  if (!canAct(s, provinceId, who)) return fail('This province has already acted.');
+  if (p.wealth >= 15) return fail('This land is as rich as it will get.');
+  if (!spend(s, who, COSTS.develop)) return fail('Not enough gold.');
+  p.wealth += 1;
+  p.loyalty = Math.min(100, p.loyalty + 5);
+  p.acted = true;
+  return ok;
+}
+
+export function fortify(s: GameState, provinceId: string): ActionResult {
+  const p = s.provinces[provinceId];
+  const who = p.owner as FactionId;
+  if (!canAct(s, provinceId, who)) return fail('This province has already acted.');
+  if (p.defense >= 3) return fail('The walls are already at their strongest.');
+  if (!spend(s, who, COSTS.fortify)) return fail('Not enough gold.');
+  p.defense += 1;
+  p.acted = true;
+  return ok;
+}
+
+export function feast(s: GameState, provinceId: string): ActionResult {
+  const p = s.provinces[provinceId];
+  const who = p.owner as FactionId;
+  if (!canAct(s, provinceId, who)) return fail('This province has already acted.');
+  if (!spend(s, who, COSTS.feast)) return fail('Not enough gold.');
+  p.loyalty = Math.min(100, p.loyalty + 20);
+  p.acted = true;
+  return ok;
+}
+
+/** Move troops (and optionally a hero) to an adjacent province you own. */
+export function transfer(s: GameState, from: string, to: string, troops: number, heroId: string | null): ActionResult {
+  const a = s.provinces[from];
+  const b = s.provinces[to];
+  const who = a.owner as FactionId;
+  if (!canAct(s, from, who)) return fail('This province has already acted.');
+  if (!neighbors(from).includes(to)) return fail('Not adjacent.');
+  if (b.owner !== who) return fail('Not your province.');
+  troops = Math.max(0, Math.min(troops, a.troops, MAX_TROOPS - b.troops));
+  if (troops === 0 && !heroId) return fail('Nothing to move.');
+  a.troops -= troops;
+  b.troops += troops;
+  if (heroId && s.heroes[heroId]?.location === from) s.heroes[heroId].location = to;
+  a.acted = true;
+  return ok;
+}
+
+// ---------- diplomacy (uses the capital's action) ----------
+
+export function proposeTruce(s: GameState, who: FactionId, target: FactionId, gift: number): ActionResult & { accepted?: boolean } {
+  const cap = s.factions[who].capital;
+  if (!canAct(s, cap, who)) return fail('Your capital has already acted this season.');
+  if (target === 'shadow' || who === 'shadow') return fail('The Shadow does not parley.');
+  if (!s.factions[target].alive) return fail('That nation has fallen.');
+  if (truceLeft(s, who, target) > 0) return fail('You already have a truce.');
+  if (!spend(s, who, gift)) return fail('Not enough gold for that gift.');
+  s.provinces[cap].acted = true;
+  const ratio = (strength(s, who) + gift) / Math.max(1, strength(s, target));
+  const accepted = ratio >= 0.9 || gift >= 60 || (gift > 0 && rand(s) < 0.5);
+  if (accepted) {
+    s.truces[truceKey(who, target)] = 4;
+    s.factions[target].gold += gift;
+    log(s, `${s.factions[target].name} accepts a truce with ${s.factions[who].name} for one year.`);
+  } else {
+    s.factions[who].gold += gift; // envoy returns with the gift
+    log(s, `${s.factions[target].name} turns away the envoy of ${s.factions[who].name}.`);
+  }
+  return { ok: true, accepted };
+}
+
+export function petitionTower(s: GameState, who: FactionId): ActionResult & { heroId?: string } {
+  const cap = s.factions[who].capital;
+  if (!canAct(s, cap, who)) return fail('Your capital has already acted this season.');
+  if (who === 'shadow') return fail('The Tower would sooner burn.');
+  if (who === 'amadicia') return fail('The Children would never ask witches for help.');
+  const tv = s.provinces.tarValon.owner;
+  if (tv !== 'neutral' && tv !== who) return fail('The White Tower is held by another power.');
+  const next = TOWER_RECRUITS.find((id) => s.heroes[id].owner === 'neutral' && s.heroes[id].location === null);
+  if (!next) return fail('The Tower has no one left to send.');
+  const cost = tv === who ? 0 : COSTS.petition;
+  if (!spend(s, who, cost)) return fail('The Tower expects a generous donation.');
+  s.provinces[cap].acted = true;
+  s.heroes[next].owner = who;
+  s.heroes[next].location = cap;
+  s.towerPetitions += 1;
+  log(s, `The White Tower sends ${s.heroes[next].name} to ${s.factions[who].name}.`);
+  return { ok: true, heroId: next };
+}
+
+// ---------- battle ----------
+
+export function startMarch(s: GameState, from: string, to: string, troops: number, heroId: string | null): BattleState | ActionResult {
+  const a = s.provinces[from];
+  const b = s.provinces[to];
+  const who = a.owner as FactionId;
+  if (!canAct(s, from, who)) return fail('This province has already acted.');
+  if (!neighbors(from).includes(to)) return fail('Not adjacent.');
+  if (b.owner === who) return transfer(s, from, to, troops, heroId);
+  if (!isHostile(s, who, b.owner)) return fail(`You have a truce with ${ownerName(s, b.owner)}.`);
+  troops = Math.max(0, Math.min(troops, a.troops));
+  if (troops < 1) return fail('An army needs soldiers.');
+  if (heroId && s.heroes[heroId]?.location !== from) heroId = null;
+  a.troops -= troops;
+  a.acted = true;
+  if (heroId) s.heroes[heroId].location = null; // in the field
+  const defHero = bestHero(s, to);
+  return {
+    attacker: { owner: who, troops, heroId, defense: 0, weaveUsed: false },
+    defender: { owner: b.owner, troops: b.troops, heroId: defHero?.id ?? null, defense: b.defense, weaveUsed: false },
+    from,
+    to,
+    round: 0,
+    maxRounds: 6,
+    over: false,
+    result: null,
+    lines: [],
+  };
+}
+
+export function isBattle(x: BattleState | ActionResult): x is BattleState {
+  return (x as BattleState).attacker !== undefined;
+}
+
+function heroOf(s: GameState, side: ArmySide): Hero | null {
+  return side.heroId ? s.heroes[side.heroId] : null;
+}
+
+export function canWeave(s: GameState, side: ArmySide, other: ArmySide): boolean {
+  const h = heroOf(s, side);
+  const o = heroOf(s, other);
+  return !!h && h.power >= 5 && !side.weaveUsed && !(o?.traits.includes('questioner'));
+}
+
+function damage(s: GameState, me: ArmySide, them: ArmySide, mine: Stance, theirs: Stance, isDefender: boolean): number {
+  if (mine === 'retreat' || me.troops <= 0) return 0;
+  const h = heroOf(s, me);
+  const o = heroOf(s, them);
+  const atk = { charge: 1.35, hold: 0.8, weave: 0.8, retreat: 0 }[mine];
+  const take = { charge: 1.15, hold: 0.75, weave: 0.9, retreat: 0.5 }[theirs];
+  let luck = between(s, 0.8, 1.2);
+  if (h?.traits.includes('taveren')) luck = Math.max(luck, between(s, 0.8, 1.2)) * 1.15;
+  let mult = (1 + (h?.war ?? 2) * 0.06) * atk * take * luck;
+  if (h?.traits.includes('blademaster')) mult *= 1.1;
+  if (h?.traits.includes('warder')) mult *= 1.2;
+  if (o?.traits.includes('fear')) mult *= 0.85;
+  if (o?.traits.includes('blademaster')) mult *= 0.9;
+  if (me.owner === 'shadow') mult *= 1.1; // Trolloc ferocity
+  if (!isDefender) mult *= 1 - 0.12 * them.defense; // walls protect the defender
+  return Math.round(me.troops * 0.16 * mult);
+}
+
+export function battleRound(s: GameState, b: BattleState, atkStance: Stance, defStance: Stance): void {
+  if (b.over) return;
+  b.round += 1;
+  if (atkStance === 'weave' && !canWeave(s, b.attacker, b.defender)) atkStance = 'hold';
+  if (defStance === 'weave' && !canWeave(s, b.defender, b.attacker)) defStance = 'hold';
+
+  const lines: string[] = [];
+  const name = (side: ArmySide) => ownerName(s, side.owner);
+
+  // Weaves land first: saidin or saidar tearing through the ranks.
+  for (const [side, other, stance] of [
+    [b.attacker, b.defender, atkStance],
+    [b.defender, b.attacker, defStance],
+  ] as const) {
+    if (stance !== 'weave') continue;
+    const h = heroOf(s, side)!;
+    const burn = Math.round(h.power * 4 + 8 + between(s, 0, 8));
+    other.troops = Math.max(0, other.troops - burn);
+    side.weaveUsed = true;
+    lines.push(`${h.name} weaves fire and lightning. ${burn} of ${name(other)}'s soldiers fall.`);
+  }
+
+  const toDef = damage(s, b.attacker, b.defender, atkStance, defStance, false);
+  const toAtk = damage(s, b.defender, b.attacker, defStance, atkStance, true);
+  b.defender.troops = Math.max(0, b.defender.troops - toDef);
+  b.attacker.troops = Math.max(0, b.attacker.troops - toAtk);
+  lines.push(`Round ${b.round}: ${name(b.attacker)} ${atkStance}s, ${name(b.defender)} ${defStance}s. Losses ${toAtk} / ${toDef}.`);
+
+  if (atkStance === 'retreat') {
+    b.over = true;
+    b.result = 'retreat';
+    lines.push(`${name(b.attacker)} sounds the retreat.`);
+  } else if (defStance === 'retreat' && b.attacker.troops > 0) {
+    b.over = true;
+    b.result = 'attacker';
+    lines.push(`${name(b.defender)} abandons the field.`);
+  } else if (b.defender.troops <= 0 && b.attacker.troops > 0) {
+    b.over = true;
+    b.result = 'attacker';
+  } else if (b.attacker.troops <= 0 || b.round >= b.maxRounds) {
+    b.over = true;
+    b.result = 'defender';
+  }
+  b.lines.push(...lines);
+}
+
+/** Simple battle brain for AI-controlled sides (and for the player's auto-defense). */
+export function aiStance(s: GameState, b: BattleState, side: 'attacker' | 'defender'): Stance {
+  const me = b[side];
+  const them = side === 'attacker' ? b.defender : b.attacker;
+  if (canWeave(s, me, them)) return 'weave';
+  if (side === 'attacker' && me.owner !== 'shadow' && me.troops < them.troops * 0.5) return 'retreat';
+  if (me.troops > them.troops * 1.3) return 'charge';
+  return side === 'defender' ? 'hold' : rand(s) < 0.5 ? 'charge' : 'hold';
+}
+
+export function autoBattle(s: GameState, b: BattleState): BattleState {
+  while (!b.over) battleRound(s, b, aiStance(s, b, 'attacker'), aiStance(s, b, 'defender'));
+  return b;
+}
+
+/** Apply a finished battle to the map. */
+export function resolveBattle(s: GameState, b: BattleState): void {
+  const from = s.provinces[b.from];
+  const to = s.provinces[b.to];
+  const att = b.attacker.owner as FactionId;
+  const attName = ownerName(s, att);
+  const defName = ownerName(s, b.defender.owner);
+  const attHero = b.attacker.heroId ? s.heroes[b.attacker.heroId] : null;
+
+  if (b.result === 'attacker') {
+    const defender = to.owner;
+    const defenders = heroesAt(s, to.id);
+    // the defenders that survive the field fall back if they can
+    const fallback = neighbors(to.id).find((n) => s.provinces[n].owner === defender && defender !== 'neutral');
+    if (fallback && b.defender.troops > 0) {
+      s.provinces[fallback].troops = Math.min(MAX_TROOPS, s.provinces[fallback].troops + b.defender.troops);
+    }
+    to.owner = att;
+    to.troops = b.attacker.troops;
+    to.loyalty = 40;
+    to.defense = Math.max(0, to.defense - 1);
+    to.acted = true;
+    if (attHero) attHero.location = to.id;
+    for (const h of defenders) {
+      if (fallback) {
+        h.location = fallback;
+      } else if (h.owner !== 'shadow' && rand(s) < 0.4) {
+        h.owner = att;
+        h.location = to.id;
+        log(s, `${h.name} swears fealty to ${attName}.`);
+      } else {
+        h.owner = 'neutral';
+        h.location = null;
+        log(s, `${h.name} vanishes into exile.`);
+      }
+    }
+    log(s, `${attName} takes ${to.name} from ${defName}.`);
+    if (defender !== 'neutral') checkElimination(s, defender);
+  } else {
+    to.troops = b.defender.troops;
+    from.troops = Math.min(MAX_TROOPS, from.troops + b.attacker.troops);
+    if (attHero) attHero.location = from.owner === att ? from.id : (provincesOf(s, att)[0]?.id ?? null);
+    log(s, b.result === 'retreat' ? `${attName} falls back from ${to.name}.` : `${defName} holds ${to.name} against ${attName}.`);
+  }
+  checkVictory(s);
+}
+
+function checkElimination(s: GameState, f: FactionId) {
+  const owned = provincesOf(s, f);
+  const fac = s.factions[f];
+  if (!owned.length) {
+    fac.alive = false;
+    for (const h of Object.values(s.heroes)) {
+      if (h.owner === f) {
+        h.owner = 'neutral';
+        h.location = null;
+      }
+    }
+    log(s, `${fac.name} has fallen.`);
+  } else if (s.provinces[fac.capital].owner !== f) {
+    const next = owned.sort((a, b) => b.wealth - a.wealth)[0];
+    fac.capital = next.id;
+    log(s, `${fac.name} moves its court to ${next.name}.`);
+  }
+}
+
+export const NATION_CAPITALS = ['caemlyn', 'cairhien', 'tear', 'illian', 'amador'];
+
+export function checkVictory(s: GameState) {
+  if (s.winner) return;
+  for (const f of Object.values(s.factions)) {
+    if (!f.alive) continue;
+    const owned = provincesOf(s, f.id).length;
+    const capitals = NATION_CAPITALS.every((c) => s.provinces[c].owner === f.id);
+    if (capitals || owned >= 14) {
+      s.winner = f.id;
+      log(s, `${f.name} rules the Westlands.`);
+      return;
+    }
+  }
+}
+
+// ---------- seasons ----------
+
+export const BLIGHT = ['blightW', 'blightE'];
+const INCOME_MULT: Record<Season, number> = { Spring: 1, Summer: 1, Autumn: 2, Winter: 0.5 };
+
+/** Close out the current season and open the next one. */
+export function advanceSeason(s: GameState): void {
+  // truces tick down
+  for (const k of Object.keys(s.truces)) {
+    s.truces[k] -= 1;
+    if (s.truces[k] <= 0) delete s.truces[k];
+  }
+
+  s.seasonIndex = (s.seasonIndex + 1) % 4;
+  if (s.seasonIndex === 0) s.year += 1;
+  const now = season(s);
+
+  for (const p of Object.values(s.provinces)) {
+    p.acted = false;
+    // loyalty drifts toward 60
+    p.loyalty += p.loyalty < 60 ? 3 : p.loyalty > 60 ? -1 : 0;
+  }
+
+  for (const f of Object.values(s.factions)) {
+    if (!f.alive) continue;
+    const owned = provincesOf(s, f.id);
+    if (f.id === 'shadow') {
+      for (const p of owned) {
+        if (BLIGHT.includes(p.id)) {
+          // the Blight breeds Trollocs; winter drives them south in larger packs
+          p.troops = Math.min(MAX_TROOPS, p.troops + (now === 'Winter' ? 22 : 12));
+        } else {
+          // away from the Blight, Trolloc warbands squabble and dwindle
+          p.troops = Math.floor(p.troops * 0.92);
+        }
+      }
+      continue;
+    }
+    const income = owned.reduce((g, p) => g + p.wealth * (0.5 + p.loyalty / 200), 0) * INCOME_MULT[now];
+    f.gold += Math.round(income);
+    if (now === 'Winter') {
+      const upkeep = Math.round(owned.reduce((n, p) => n + p.troops, 0) / 12);
+      if (f.gold >= upkeep) {
+        f.gold -= upkeep;
+      } else {
+        f.gold = 0;
+        for (const p of owned) {
+          p.troops = Math.round(p.troops * 0.9);
+          p.loyalty = Math.max(0, p.loyalty - 10);
+        }
+        if (f.id === s.player) log(s, `Your treasury cannot feed the army. Soldiers desert.`);
+      }
+    }
+  }
+
+  // unrest: badly treated provinces declare independence
+  for (const p of Object.values(s.provinces)) {
+    if (p.owner !== 'neutral' && p.owner !== 'shadow' && p.loyalty < 15 && p.id !== s.factions[p.owner].capital) {
+      const was = p.owner;
+      for (const h of heroesAt(s, p.id)) h.location = s.factions[was].capital;
+      p.owner = 'neutral';
+      p.troops = Math.round(p.troops * 0.6);
+      p.loyalty = 50;
+      log(s, `${p.name} rises against ${s.factions[was].name} and declares itself free.`);
+      checkElimination(s, was);
+    }
+  }
+
+  // the Pattern weaves around the Two Rivers, once a year from the second spring
+  if (now === 'Spring' && s.taverenRevealed < TAVEREN.length) {
+    const tr = s.provinces.twoRivers;
+    if (tr.owner !== 'neutral' && tr.owner !== 'shadow') {
+      const h = s.heroes[TAVEREN[s.taverenRevealed]];
+      h.owner = tr.owner;
+      h.location = tr.id;
+      s.taverenRevealed += 1;
+      log(s, `The Pattern weaves around Emond's Field. ${h.name}, ta'veren, rides for ${s.factions[tr.owner].name}.`);
+    }
+  }
+
+  checkVictory(s);
+}
+
+export function playerLost(s: GameState): boolean {
+  return !s.factions[s.player].alive;
+}

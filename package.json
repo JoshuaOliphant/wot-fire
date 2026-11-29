@@ -1,0 +1,27 @@
+{
+  "name": "westlands-aflame",
+  "version": "1.0.0",
+  "description": "A Wheel of Time fan game: seasonal territory strategy in the browser",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JoshuaOliphant/wot-fire.git"
+  },
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/JoshuaOliphant/wot-fire/issues"
+  },
+  "homepage": "https://github.com/JoshuaOliphant/wot-fire#readme",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}
