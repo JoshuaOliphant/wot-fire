@@ -40,6 +40,15 @@ The genre usually has a handful of magic artifacts that let their holder summon 
 - **Ta'veren**: every spring from the second year, whoever holds the Two Rivers gains Perrin, then Mat, then Rand. Ta'veren get better luck rolls. Holding Emond's Field matters.
 - **The Shadow** never parleys and never pays. The Blight breeds 12 Trollocs a season per Blight province (22 in winter); Trolloc bands far from the Blight dwindle 8% a season.
 
+## Look and sound
+
+An original 16-bit console style. Nothing is traced or copied from any existing game.
+
+- The map is a 250x175 pixel raster painted from the province layout (smooth-noise borders, a three-shade palette per nation, dithered sea, stamped mountain peaks) and scaled up 4x with nearest-neighbor. Clicks are resolved against the same raster, so what you tap is what you see.
+- Lords have 16x16 portraits drawn procedurally in `src/pixel.ts`. Channelers get a sparkle aura, the Myrddraal has no eyes, and Asunawa carries the crook.
+- Menus are bevelled blue windows in a pixel font (Press Start 2P for labels, VT323 for text).
+- Sound effects are square-wave and 1-bit noise generated with WebAudio (`src/sfx.ts`), with a mute toggle in the header.
+
 ## Balance receipts
 
 AI-vs-AI over 12 seeds: every nation and the Shadow won at least once; games end in 13 to 97 seasons, and a few stalemate past 120. Before Trolloc spawning was limited to the Blight, the Shadow won 12 of 12 in about 11 seasons. The AI leaves the player alone for the first two seasons.

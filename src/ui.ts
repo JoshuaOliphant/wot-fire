@@ -1,5 +1,6 @@
 import { endSeason } from './ai';
-import { ADJ, FACTIONS, TERRAIN_SITES, newGame } from './data';
+import { FACTIONS, newGame } from './data';
+import { RAMPS, RW, SCALE, buildGrid, paintMap, portrait, soldier, type MapGrid } from './pixel';
 import {
   COSTS,
   aiStance,
@@ -27,17 +28,27 @@ import {
   truceLeft,
   type ActionResult,
 } from './rules';
+import { isMuted, play, toggleMute } from './sfx';
 import type { BattleState, FactionId, GameState, Hero, Owner, Province, Stance } from './types';
-import { roughPath, voronoi, type Pt } from './voronoi';
 
 const SAVE_KEY = 'westlands-aflame-save-v1';
 const W = 1000;
 const H = 700;
+const RULERS: Record<FactionId, string> = {
+  andor: 'morgase',
+  cairhien: 'galldrian',
+  tear: 'sunamon',
+  illian: 'brend',
+  amadicia: 'niall',
+  shadow: 'baalzamon',
+};
 
 let s: GameState | null = null;
+let grid: MapGrid | null = null;
 let selected: string | null = null;
 let marching = false;
 let battle: BattleState | null = null;
+let battleFx = '';
 let toast = '';
 let centerOn: string | null = null;
 let root: HTMLElement;
@@ -69,172 +80,150 @@ function clearSave() {
 
 // ---------- helpers ----------
 
-const color = (o: Owner) => (o === 'neutral' ? '#8b8168' : FACTIONS[o].color);
+const base = (o: Owner) => RAMPS[o][1];
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-
-function heroChip(h: Hero): string {
-  const traits = h.traits.length ? ` · ${h.traits.map(traitLabel).join(', ')}` : '';
-  const power = h.power >= 5 ? `<span class="pw" title="Can channel">✦${h.power}</span>` : '';
-  return `<li class="hero"><b>${esc(h.name)}</b> <span class="muted">${esc(h.title)}</span><br>
-    <span class="stat">⚔${h.war}</span> ${power}<span class="muted">${traits}</span></li>`;
-}
+const crest = (o: Owner) => `<span class="crest" style="--c1:${RAMPS[o][0]};--c2:${RAMPS[o][1]};--c3:${RAMPS[o][2]}"></span>`;
 
 function traitLabel(t: Hero['traits'][number]): string {
-  return {
-    taveren: "ta'veren",
-    fear: 'Myrddraal fear',
-    questioner: 'Questioner',
-    warder: 'Warder',
-    blademaster: 'blademaster',
-  }[t];
+  return { taveren: "TA'VEREN", fear: 'FEAR', questioner: 'QUESTIONER', warder: 'WARDER', blademaster: 'BLADEMASTER' }[t];
+}
+
+function heroCard(h: Hero): string {
+  return `<li class="hero">
+    <img class="portrait" src="${portrait(h)}" alt="">
+    <div><b>${esc(h.name)}</b><div class="muted">${esc(h.title)}</div>
+    <div class="hstats"><span>WAR ${h.war}</span>${h.power >= 5 ? `<span class="pw">POWER ${h.power}</span>` : ''}${h.traits
+      .map((t) => `<span class="trait">${traitLabel(t)}</span>`)
+      .join('')}</div></div></li>`;
 }
 
 function flash(r: ActionResult | { ok: boolean; reason?: string }) {
-  if (!r.ok && 'reason' in r && r.reason) toast = r.reason;
+  if (!r.ok && 'reason' in r && r.reason) {
+    toast = r.reason;
+    play('error');
+  } else {
+    play('confirm');
+  }
 }
 
 // ---------- map ----------
 
-const provinceIds: string[] = [];
-let cellPaths: Record<string, string> = {};
-let terrainPaths: { d: string; kind: 'sea' | 'mountain' }[] = [];
-
-function buildGeometry(state: GameState) {
-  const provs = Object.values(state.provinces);
-  provinceIds.splice(0, provinceIds.length, ...provs.map((p) => p.id));
-  const sites: Pt[] = [...provs.map((p) => [p.x, p.y] as Pt), ...TERRAIN_SITES.map((t) => [t.x, t.y] as Pt)];
-  const cells = voronoi(sites, W, H);
-  cellPaths = {};
-  provs.forEach((p, i) => (cellPaths[p.id] = roughPath(cells[i])));
-  terrainPaths = TERRAIN_SITES.map((t, i) => ({ d: roughPath(cells[provs.length + i], 10), kind: t.kind }));
-}
-
 function mapSvg(state: GameState): string {
-  const targets = new Set(marching && selected ? neighbors(selected) : []);
-  const roads = Object.entries(ADJ)
-    .flatMap(([a, ns]) => ns.filter((b) => a < b).map((b) => [state.provinces[a], state.provinces[b]] as const))
-    .map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="road"/>`)
-    .join('');
+  const nbs = marching && selected ? neighbors(selected) : [];
+  const raster = paintMap(state, grid!, {
+    selected,
+    enemyTargets: new Set(nbs.filter((n) => state.provinces[n].owner !== state.player)),
+    friendTargets: new Set(nbs.filter((n) => state.provinces[n].owner === state.player)),
+    acted: new Set(provincesOf(state, state.player).filter((p) => p.acted).map((p) => p.id)),
+  });
 
-  const terrain = terrainPaths
-    .map((t) =>
-      t.kind === 'mountain' ? `<path d="${t.d}" class="mountain"/>` : `<path d="${t.d}" class="sea-cell"/>`,
-    )
-    .join('');
-
-  const cells = provinceIds
-    .map((id) => {
-      const p = state.provinces[id];
-      const cls = ['prov'];
-      if (id === selected) cls.push('selected');
-      if (targets.has(id)) cls.push(p.owner === state.player ? 'target-friend' : 'target');
-      if (p.owner === state.player && p.acted) cls.push('acted');
-      return `<path d="${cellPaths[id]}" data-prov="${id}" class="${cls.join(' ')}" style="--fill:${color(p.owner)}"/>`;
-    })
-    .join('');
-
-  const labels = provinceIds
-    .map((id) => {
-      const p = state.provinces[id];
-      const heroes = heroesAt(state, id);
-      const isCap = Object.values(state.factions).some((f) => f.alive && f.capital === id && f.id === p.owner);
+  const labels = Object.values(state.provinces)
+    .map((p) => {
+      const heroes = heroesAt(state, p.id);
+      const isCap = Object.values(state.factions).some((f) => f.alive && f.capital === p.id && f.id === p.owner);
       const pips = heroes
-        .map(
-          (h, i) =>
-            `<circle cx="${p.x + 22 + i * 9}" cy="${p.y + 6}" r="3.6" class="${h.power >= 5 ? 'pip-ch' : 'pip'}"><title>${esc(h.name)}</title></circle>`,
-        )
+        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${h.power >= 5 ? 'pip-ch' : 'pip'}"/>`)
         .join('');
-      const ready = p.owner === state.player && !p.acted && !state.winner ? `<circle cx="${p.x}" cy="${p.y + 6}" r="17" class="ready"/>` : '';
-      return `<g class="label" pointer-events="none">
-        <text x="${p.x}" y="${p.y - 16}" class="pname">${isCap ? '♛ ' : ''}${esc(p.name)}</text>
-        ${ready}
-        <circle cx="${p.x}" cy="${p.y + 6}" r="13" class="badge" style="--fill:${color(p.owner)}"/>
-        <text x="${p.x}" y="${p.y + 10}" class="troops">${p.troops}</text>
+      const ready = p.owner === state.player && !p.acted && !state.winner;
+      const w = String(p.troops).length * 9 + 12;
+      return `<g class="label">
+        <text x="${p.x}" y="${p.y - 14}" class="pname">${esc(p.name.toUpperCase())}</text>
+        ${isCap ? crown(p.x - (p.name.length * 9) / 2 - 15, p.y - 25) : ''}
+        ${ready ? `<path d="M${p.x - 6} ${p.y - 36} h12 l-6 7 z" class="ready"/>` : ''}
+        <rect x="${p.x - w / 2}" y="${p.y - 6}" width="${w}" height="18" class="badge" style="--fill:${base(p.owner)}"/>
+        <text x="${p.x}" y="${p.y + 8}" class="troops">${p.troops}</text>
         ${pips}
       </g>`;
     })
     .join('');
 
   return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Map of the Westlands">
-    <defs>
-      <pattern id="peaks" width="26" height="18" patternUnits="userSpaceOnUse">
-        <rect width="26" height="18" fill="#7d725f"/>
-        <path d="M2 16 L9 5 L16 16 M12 16 L18 8 L24 16" fill="none" stroke="#4d453a" stroke-width="1.4"/>
-      </pattern>
-      <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
-        <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity=".35"/>
-      </filter>
-    </defs>
-    <rect width="${W}" height="${H}" class="sea"/>
-    <g filter="url(#shadow)">${terrain}${cells}</g>
-    <g class="roads">${roads}</g>
+    <image href="${raster}" width="${W}" height="${H}" preserveAspectRatio="none" class="raster"/>
     ${labels}
-    <text x="40" y="420" class="sea-label" transform="rotate(-90 40 420)">Aryth Ocean</text>
-    <text x="560" y="685" class="sea-label">Sea of Storms</text>
-    <text x="955" y="330" class="sea-label" transform="rotate(90 955 330)">Spine of the World</text>
+    <text x="34" y="420" class="sea-label" transform="rotate(-90 34 420)">ARYTH OCEAN</text>
+    <text x="560" y="684" class="sea-label">SEA OF STORMS</text>
+    <text x="962" y="330" class="sea-label" transform="rotate(90 962 330)">SPINE OF THE WORLD</text>
   </svg>`;
+}
+
+/** A little pixel crown marking a capital. */
+function crown(x: number, y: number): string {
+  return `<path d="M${x} ${y + 3} h2 v2 h2 v-3 h2 v3 h2 v-2 h2 v-1 h2 v7 h-12 z" class="crown"/>`;
+}
+
+/** Map a click on the map to the province under it, using the same raster the player sees. */
+function provinceAt(e: MouseEvent): string | null {
+  const svg = root.querySelector<SVGSVGElement>('svg.map');
+  if (!svg || !grid) return null;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+  const px = Math.floor(pt.x / SCALE);
+  const py = Math.floor(pt.y / SCALE);
+  if (px < 0 || py < 0 || px >= RW || py * SCALE >= H) return null;
+  const site = grid.sites[grid.cell[py * RW + px]];
+  return site.kind === 'province' ? site.id : null;
 }
 
 // ---------- side panel ----------
 
 function provincePanel(state: GameState): string {
   if (!selected) {
-    return `<div class="panel"><p class="muted">Select a province on the map. Each of your provinces can take one action per season.
-      Provinces with a glowing ring are still waiting for orders. On a phone, drag the map to pan.</p></div>`;
+    return `<div class="win panel"><p>Tap a province. Each of yours takes one order per season. A blinking arrow marks the ones still waiting. Drag to pan the map.</p></div>`;
   }
   const p = state.provinces[selected];
   const mine = p.owner === state.player;
   const heroes = heroesAt(state, p.id);
   const truce = p.owner !== 'neutral' && !mine ? truceLeft(state, state.player, p.owner) : 0;
-  const actions = mine ? actionButtons(state, p) : '';
-  return `<div class="panel">
-    <h2 style="--fill:${color(p.owner)}"><span class="swatch"></span>${esc(p.name)}</h2>
-    <p class="muted owner">${ownerName(state, p.owner)}${truce ? ` · truce ${truce} season${truce > 1 ? 's' : ''}` : ''}${p.acted && mine ? ' · orders given' : ''}</p>
+  return `<div class="win panel">
+    <h2>${crest(p.owner)}${esc(p.name)}</h2>
+    <p class="muted owner">${ownerName(state, p.owner)}${truce ? ` · TRUCE ${truce}` : ''}${p.acted && mine ? ' · DONE' : ''}</p>
+    ${mine ? actionButtons(state, p) : ''}
     <dl class="stats">
-      <div><dt>Soldiers</dt><dd>${p.troops}</dd></div>
-      <div><dt>Wealth</dt><dd>${p.wealth}</dd></div>
-      <div><dt>Walls</dt><dd>${'▮'.repeat(p.defense)}${'▯'.repeat(3 - p.defense)}</dd></div>
-      <div><dt>Loyalty</dt><dd>${p.loyalty}</dd></div>
+      <div><dt>MEN</dt><dd>${p.troops}</dd></div>
+      <div><dt>GOLD</dt><dd>${p.wealth}</dd></div>
+      <div><dt>WALL</dt><dd>${'■'.repeat(p.defense)}${'□'.repeat(3 - p.defense)}</dd></div>
+      <div><dt>LOYAL</dt><dd>${p.loyalty}</dd></div>
     </dl>
-    ${heroes.length ? `<ul class="heroes">${heroes.map(heroChip).join('')}</ul>` : '<p class="muted nolords">No lords stationed here.</p>'}
-    ${actions}
+    ${heroes.length ? `<ul class="heroes">${heroes.map(heroCard).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
   </div>`;
 }
 
 function actionButtons(state: GameState, p: Province): string {
   if (marching) {
-    return `<div class="actions"><p class="hint">Choose a neighboring province to march on (red) or reinforce (gold).</p>
-      <button data-act="cancel">Cancel march</button></div>`;
+    return `<div class="actions"><p class="hint">Choose a neighbor: red to attack, gold to move.</p>
+      <button data-act="cancel">CANCEL</button></div>`;
   }
   const can = canAct(state, p.id, state.player);
   const gold = state.factions[state.player].gold;
   const btn = (act: string, label: string, cost: number, extra = '') =>
-    `<button data-act="${act}" ${!can || gold < cost ? 'disabled' : ''} ${extra}>${label}${cost ? ` <small>${cost}g</small>` : ''}</button>`;
+    `<button class="opt" data-act="${act}" ${!can || gold < cost ? 'disabled' : ''} ${extra}>${label}${cost ? `<small>${cost}</small>` : ''}</button>`;
   const isCap = state.factions[state.player].capital === p.id;
   return `<div class="actions">
-    ${btn('march', 'March', 0, p.troops < 1 && !heroesAt(state, p.id).length ? 'disabled' : '')}
-    ${btn('recruit', 'Recruit', COSTS.recruit)}
-    ${btn('develop', 'Develop', COSTS.develop)}
-    ${btn('fortify', 'Fortify', COSTS.fortify)}
-    ${btn('feast', 'Feast', COSTS.feast)}
-    ${isCap ? btn('diplomacy', 'Envoys', 0) : ''}
+    ${btn('march', 'MARCH', 0, p.troops < 1 && !heroesAt(state, p.id).length ? 'disabled' : '')}
+    ${btn('recruit', 'RECRUIT', COSTS.recruit)}
+    ${btn('develop', 'DEVELOP', COSTS.develop)}
+    ${btn('fortify', 'FORTIFY', COSTS.fortify)}
+    ${btn('feast', 'FEAST', COSTS.feast)}
+    ${isCap ? btn('diplomacy', 'ENVOYS', 0) : ''}
   </div>`;
 }
 
 function header(state: GameState): string {
   const f = state.factions[state.player];
   const waiting = provincesOf(state, state.player).filter((p) => !p.acted).length;
-  return `<header class="top">
-    <div><span class="swatch" style="--fill:${f.color}"></span><b>${f.name}</b></div>
-    <div class="date">${dateLabel(state)}</div>
-    <div class="gold">${f.gold} <small>gold</small></div>
-    <div class="muted">${provincesOf(state, state.player).length} provinces · ${strength(state, state.player)} soldiers</div>
-    <button class="end" data-act="end" ${state.winner || playerLost(state) ? 'disabled' : ''}>End ${season(state)}${waiting ? ` <small>(${waiting} idle)</small>` : ''}</button>
+  return `<header class="win top">
+    <div class="who">${crest(f.id)}<b>${f.name.toUpperCase()}</b></div>
+    <div class="date">${season(state).toUpperCase()} ${state.year}</div>
+    <div class="gold"><span class="coin"></span>${f.gold}</div>
+    <div class="muted wide">${provincesOf(state, state.player).length} LANDS · ${strength(state, state.player)} MEN</div>
+    <button class="icon" data-act="mute" aria-label="${isMuted() ? 'Turn sound on' : 'Turn sound off'}">${isMuted() ? '♪̸' : '♪'}</button>
+    <button class="end" data-act="end" ${state.winner || playerLost(state) ? 'disabled' : ''}>END TURN${waiting ? `<small>${waiting} IDLE</small>` : ''}</button>
   </header>`;
 }
 
 function logPanel(state: GameState): string {
-  return `<div class="log"><h3>Chronicle</h3><ol>${state.log
+  return `<div class="win log"><h3>CHRONICLE</h3><ol>${state.log
     .slice(-14)
     .reverse()
     .map((l) => `<li>${esc(l)}</li>`)
@@ -250,44 +239,62 @@ function marchModal(state: GameState, from: string, to: string) {
   const b = state.provinces[to];
   const friendly = b.owner === state.player;
   const heroes = heroesAt(state, from);
-  const def = friendly ? '' : `<p>Defenders: <b>${b.troops}</b> soldiers, walls ${b.defense}/3${heroesAt(state, to).length ? `, led by ${heroesAt(state, to).map((h) => esc(h.name)).join(', ')}` : ''}.</p>`;
-  modal = `<div class="modal"><h2>${friendly ? 'Reinforce' : 'March on'} ${esc(b.name)}</h2>
+  const defenders = heroesAt(state, to);
+  const def = friendly
+    ? ''
+    : `<p>${crest(b.owner)}${ownerName(state, b.owner)} holds it with <b>${b.troops}</b> men behind walls ${b.defense}/3${defenders.length ? `, led by ${defenders.map((h) => esc(h.name)).join(', ')}` : ''}.</p>`;
+  modal = `<div class="win modal"><h2>${friendly ? 'MOVE TO' : 'ATTACK'} ${esc(b.name.toUpperCase())}</h2>
     ${def}
-    <label>Soldiers to send: <b id="sendv">${a.troops}</b>
-      <input type="range" id="send" min="0" max="${a.troops}" value="${a.troops}"></label>
-    <label>Commander:
-      <select id="hero"><option value="">None</option>${heroes
-        .map((h, i) => `<option value="${h.id}" ${i === 0 ? 'selected' : ''}>${esc(h.name)} (⚔${h.war}${h.power >= 5 ? ` ✦${h.power}` : ''})</option>`)
-        .join('')}</select></label>
-    <div class="row"><button data-act="close">Cancel</button>
-    <button class="primary" data-act="confirm-march" data-from="${from}" data-to="${to}">${friendly ? 'Move' : 'Attack'}</button></div></div>`;
+    <label for="send">MEN TO SEND <b id="sendv">${a.troops}</b></label>
+    <input type="range" id="send" min="0" max="${a.troops}" value="${a.troops}">
+    <div class="label">COMMANDER</div>
+    <div class="pick">
+      <label class="pickopt"><input type="radio" name="hero" value="" ${heroes.length ? '' : 'checked'}><span>NONE</span></label>
+      ${heroes
+        .map(
+          (h, i) =>
+            `<label class="pickopt"><input type="radio" name="hero" value="${h.id}" ${i === 0 ? 'checked' : ''}><img class="portrait sm" src="${portrait(h)}" alt=""><span>${esc(h.name)}<small>WAR ${h.war}${h.power >= 5 ? ` · POWER ${h.power}` : ''}</small></span></label>`,
+        )
+        .join('')}
+    </div>
+    <div class="row"><button data-act="close">BACK</button>
+    <button class="primary" data-act="confirm-march" data-from="${from}" data-to="${to}">${friendly ? 'MOVE' : 'ATTACK'}</button></div></div>`;
 }
 
 function diplomacyModal(state: GameState) {
   const rivals = (Object.keys(state.factions) as FactionId[]).filter((f) => f !== state.player && state.factions[f].alive);
   const tv = state.provinces.tarValon.owner;
   const towerLeft = ['moiraine', 'lan', 'verin'].filter((id) => state.heroes[id].owner === 'neutral' && !state.heroes[id].location).length;
-  modal = `<div class="modal"><h2>Envoys from ${esc(state.factions[state.player].name)}</h2>
-    <p class="muted">Sending envoys uses your capital's action this season.</p>
+  modal = `<div class="win modal"><h2>ENVOYS</h2>
+    <p class="muted">Sending envoys uses your capital's order this season.</p>
     <table class="dip">${rivals
       .map((f) => {
         const t = truceLeft(state, state.player, f);
         const fac = state.factions[f];
-        const status = f === 'shadow' ? 'Never' : t ? `Truce, ${t} left` : 'At war';
-        return `<tr><td><span class="swatch" style="--fill:${fac.color}"></span>${fac.name}</td><td class="muted">${strength(state, f)} soldiers</td><td>${status}</td>
-        <td>${f === 'shadow' || t ? '' : `<button data-act="truce" data-f="${f}" data-gift="0">Ask</button><button data-act="truce" data-f="${f}" data-gift="60">Ask + 60g</button>`}</td></tr>`;
+        const status = f === 'shadow' ? 'NEVER' : t ? `TRUCE ${t}` : 'WAR';
+        return `<tr><td>${crest(f)}${fac.name}</td><td class="muted">${strength(state, f)}</td><td>${status}</td>
+        <td>${f === 'shadow' || t ? '' : `<button data-act="truce" data-f="${f}" data-gift="0">ASK</button><button data-act="truce" data-f="${f}" data-gift="60">+60G</button>`}</td></tr>`;
       })
       .join('')}</table>
-    <h3>The White Tower</h3>
-    <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or her Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeft} left.</p>
-    <div class="row"><button data-act="close">Close</button><button class="primary" data-act="tower" ${towerLeft ? '' : 'disabled'}>Petition the Tower</button></div></div>`;
+    <h3>THE WHITE TOWER</h3>
+    <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or a Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeft} left.</p>
+    <div class="row"><button data-act="close">BACK</button><button class="primary" data-act="tower" ${towerLeft ? '' : 'disabled'}>PETITION</button></div></div>`;
+}
+
+function army(owner: Owner, troops: number, facingLeft: boolean): string {
+  const n = Math.min(30, Math.ceil(troops / 6));
+  const src = soldier(owner, facingLeft);
+  return Array.from({ length: n }, () => `<img src="${src}" alt="">`).join('');
 }
 
 function battleModal(state: GameState, b: BattleState) {
-  const side = (a: BattleState['attacker'], label: string) => {
+  const side = (a: BattleState['attacker'], label: string, left: boolean) => {
     const h = a.heroId ? state.heroes[a.heroId] : null;
-    return `<div class="side" style="--fill:${color(a.owner)}"><div class="muted">${label}</div><h3>${ownerName(state, a.owner)}</h3>
-      <div class="big">${a.troops}</div><div class="muted">${h ? `${esc(h.name)} ⚔${h.war}${h.power >= 5 ? ` ✦${h.power}` : ''}` : 'no commander'}${a.defense ? ` · walls ${a.defense}` : ''}</div></div>`;
+    return `<div class="side">
+      <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div></div></div>
+      <div class="big">${a.troops}</div>
+      <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
+    </div>`;
   };
   const playerSide = b.attacker.owner === state.player ? 'attacker' : 'defender';
   const me = b[playerSide];
@@ -296,22 +303,22 @@ function battleModal(state: GameState, b: BattleState) {
     ? `<p class="result">${
         b.result === 'attacker'
           ? b.attacker.owner === state.player
-            ? `Victory. ${esc(state.provinces[b.to].name)} is yours.`
-            : 'Defeat.'
+            ? `VICTORY! ${esc(state.provinces[b.to].name.toUpperCase())} IS YOURS.`
+            : 'DEFEAT.'
           : b.result === 'retreat'
-            ? 'You fall back to regroup.'
-            : 'The attack is broken.'
-      }</p><div class="row"><button class="primary" data-act="battle-done">Continue</button></div>`
-    : `<div class="row stances">
-        <button data-act="stance" data-s="charge" title="Hit hard, take more losses">Charge</button>
-        <button data-act="stance" data-s="hold" title="Brace. Take fewer losses">Hold</button>
-        <button data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'} title="Your channeler unleashes the One Power, once per battle">Weave</button>
-        <button data-act="stance" data-s="retreat">Retreat</button></div>`;
-  modal = `<div class="modal battle"><h2>Battle for ${esc(state.provinces[b.to].name)}</h2>
-    <p class="muted">Round ${b.round} of ${b.maxRounds}</p>
-    <div class="sides">${side(b.attacker, 'Attacker')}<div class="vs">vs</div>${side(b.defender, 'Defender')}</div>
+            ? 'YOU FALL BACK TO REGROUP.'
+            : 'THE ATTACK IS BROKEN.'
+      }</p><div class="row"><button class="primary" data-act="battle-done">CONTINUE</button></div>`
+    : `<div class="stances">
+        <button class="opt" data-act="stance" data-s="charge">CHARGE<small>hit hard</small></button>
+        <button class="opt" data-act="stance" data-s="hold">HOLD<small>brace</small></button>
+        <button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>
+        <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>go home</small></button></div>`;
+  modal = `<div class="win modal battle"><h2>BATTLE OF ${esc(state.provinces[b.to].name.toUpperCase())}</h2>
+    <p class="muted">ROUND ${b.round}/${b.maxRounds}</p>
+    <div class="field ${battleFx}">${side(b.attacker, 'ATTACKER', false)}${side(b.defender, 'DEFENDER', true)}</div>
     <ol class="blog">${b.lines
-      .slice(-6)
+      .slice(-4)
       .map((l) => `<li>${esc(l)}</li>`)
       .join('')}</ol>
     ${controls}</div>`;
@@ -320,31 +327,35 @@ function battleModal(state: GameState, b: BattleState) {
 function reportModal(state: GameState, lines: string[], battles: BattleState[]) {
   const mine = battles.filter((b) => b.defender.owner === state.player || b.attacker.owner === state.player);
   const over = state.winner
-    ? `<p class="result">${state.winner === state.player ? 'The Westlands kneel to you. The Wheel has woven your name into legend.' : `${esc(state.factions[state.winner].name)} has united the Westlands.`}</p>`
+    ? `<p class="result">${state.winner === state.player ? 'THE WESTLANDS KNEEL TO YOU. THE WHEEL WEAVES YOUR NAME INTO LEGEND.' : `${esc(state.factions[state.winner].name.toUpperCase())} HAS UNITED THE WESTLANDS.`}</p>`
     : playerLost(state)
-      ? `<p class="result">Your nation has fallen. The Wheel turns on without you.</p>`
+      ? `<p class="result">YOUR NATION HAS FALLEN. THE WHEEL TURNS ON WITHOUT YOU.</p>`
       : '';
-  modal = `<div class="modal"><h2>${dateLabel(state)}</h2>
+  modal = `<div class="win modal"><h2>${season(state).toUpperCase()}, ${state.year} NE</h2>
     ${over}
-    ${mine.length ? `<p><b>${mine.length}</b> battle${mine.length > 1 ? 's' : ''} touched your lands while you planned.</p>` : ''}
+    ${mine.length ? `<p><b>${mine.length}</b> battle${mine.length > 1 ? 's' : ''} touched your lands.</p>` : ''}
     <ol class="blog">${lines.map((l) => `<li>${esc(l)}</li>`).join('') || '<li>A quiet season.</li>'}</ol>
-    <div class="row">${over ? '<button data-act="new">New game</button>' : ''}<button class="primary" data-act="close">To the map</button></div></div>`;
+    <div class="row">${over ? '<button data-act="new">NEW GAME</button>' : ''}<button class="primary" data-act="close">OK</button></div></div>`;
 }
 
 function startScreen() {
   const saved = loadSave();
+  const dummy = newGame('andor', 1); // just for ruler portraits
   const cards = (Object.keys(FACTIONS) as FactionId[])
     .map((f) => {
       const fac = FACTIONS[f];
-      return `<button class="card" data-act="start" data-f="${f}" style="--fill:${fac.color}">
-        <span class="swatch"></span><b>${fac.name}</b><p>${esc(fac.blurb)}</p></button>`;
+      return `<button class="win card" data-act="start" data-f="${f}">
+        <img class="portrait" src="${portrait(dummy.heroes[RULERS[f]])}" alt="">
+        <span><b>${crest(f)}${fac.name.toUpperCase()}</b><span class="muted">${esc(fac.blurb)}</span></span></button>`;
     })
     .join('');
   root.innerHTML = `<div class="start">
-    <h1>Westlands Aflame</h1>
-    <p class="sub">A Wheel of Time fan game of seasons, sieges and the One Power</p>
-    ${saved ? `<button class="primary" data-act="continue">Continue ${esc(FACTIONS[saved.player].name)}, ${dateLabel(saved)}</button>` : ''}
-    <h3>Choose your nation</h3>
+    <div class="title">
+      <h1>WESTLANDS<br><span>AFLAME</span></h1>
+      <p class="sub">A WHEEL OF TIME FAN GAME</p>
+    </div>
+    ${saved ? `<button class="primary blink-ready" data-act="continue">▶ CONTINUE ${esc(FACTIONS[saved.player].name.toUpperCase())}, ${dateLabel(saved).toUpperCase()}</button>` : ''}
+    <h3>CHOOSE YOUR NATION</h3>
     <div class="cards">${cards}</div>
     <p class="fine">Non-commercial fan project. The Wheel of Time belongs to the estate of Robert Jordan.</p>
   </div>`;
@@ -363,10 +374,11 @@ function render() {
       <div class="map-wrap">${mapSvg(s)}</div>
       <aside>${provincePanel(s)}${logPanel(s)}</aside>
     </main>
-    ${toast ? `<div class="toast" data-act="toast">${esc(toast)}</div>` : ''}
+    ${toast ? `<div class="win toast" data-act="toast">${esc(toast)}</div>` : ''}
     ${modal ? `<div class="overlay">${modal}</div>` : ''}
   </div>`;
   toast = '';
+  battleFx = '';
   const wrap = root.querySelector<HTMLElement>('.map-wrap')!;
   if (centerOn) {
     const p = s.provinces[centerOn];
@@ -381,44 +393,49 @@ function render() {
   range?.addEventListener('input', () => (root.querySelector('#sendv')!.textContent = range.value));
 }
 
+function begin(state: GameState) {
+  s = state;
+  grid = buildGrid(state);
+  selected = state.factions[state.player].capital;
+  centerOn = selected;
+}
+
 // ---------- events ----------
 
 function onClick(e: MouseEvent) {
   const el = e.target as HTMLElement;
-  const prov = el.closest<SVGElement>('[data-prov]')?.dataset.prov;
   const actEl = el.closest<HTMLElement>('[data-act]');
   const act = actEl?.dataset.act;
 
   if (!s) {
     if (act === 'start') {
-      s = newGame(actEl!.dataset.f as FactionId);
-      buildGeometry(s);
-      selected = s.factions[s.player].capital;
-      centerOn = selected;
+      begin(newGame(actEl!.dataset.f as FactionId));
+      play('victory');
       save();
     } else if (act === 'continue') {
-      s = loadSave();
-      if (s) {
-        buildGeometry(s);
-        selected = s.factions[s.player].capital;
-        centerOn = selected;
-      }
+      const loaded = loadSave();
+      if (loaded) begin(loaded);
+      play('confirm');
     }
     return render();
   }
   const st = s;
 
-  if (prov && !modal) {
+  const prov = !modal && el.closest('svg.map') ? provinceAt(e) : null;
+  if (prov) {
     if (marching && selected && neighbors(selected).includes(prov)) {
       const target = st.provinces[prov];
       if (target.owner !== st.player && !isHostile(st, st.player, target.owner)) {
         toast = `You have a truce with ${ownerName(st, target.owner)}.`;
+        play('error');
       } else {
         marchModal(st, selected, prov);
+        play('select');
       }
     } else {
       marching = false;
       selected = prov;
+      play('select');
     }
     return render();
   }
@@ -438,12 +455,18 @@ function onClick(e: MouseEvent) {
       break;
     case 'march':
       marching = true;
+      play('select');
       break;
     case 'cancel':
       marching = false;
+      play('select');
+      break;
+    case 'mute':
+      toggleMute();
       break;
     case 'diplomacy':
       diplomacyModal(st);
+      play('select');
       break;
     case 'truce': {
       const r = proposeTruce(st, st.player, actEl!.dataset.f as FactionId, Number(actEl!.dataset.gift));
@@ -461,13 +484,14 @@ function onClick(e: MouseEvent) {
     }
     case 'confirm-march': {
       const troops = Number(root.querySelector<HTMLInputElement>('#send')!.value);
-      const hero = root.querySelector<HTMLSelectElement>('#hero')!.value || null;
+      const hero = root.querySelector<HTMLInputElement>('input[name=hero]:checked')?.value || null;
       const res = startMarch(st, actEl!.dataset.from!, actEl!.dataset.to!, troops, hero);
       marching = false;
       modal = '';
       if (isBattle(res)) {
         battle = res;
         battleModal(st, res);
+        play('march');
       } else {
         flash(res);
         if (res.ok) selected = actEl!.dataset.to!;
@@ -477,7 +501,13 @@ function onClick(e: MouseEvent) {
     case 'stance': {
       if (!battle) break;
       const mine = actEl!.dataset.s as Stance;
+      const usedBefore = battle.attacker.weaveUsed || battle.defender.weaveUsed;
+      const lenBefore = battle.lines.length;
       battleRound(st, battle, mine, aiStance(st, battle, 'defender'));
+      const wove = battle.lines.slice(lenBefore).some((l) => l.includes('weaves'));
+      battleFx = wove ? 'fx-weave' : 'fx-hit';
+      play(wove || (!usedBefore && battle.attacker.weaveUsed) ? 'weave' : 'hit');
+      if (battle.over) setTimeout(() => play(battle?.result === 'attacker' ? 'victory' : 'defeat'), 450);
       battleModal(st, battle);
       break;
     }
@@ -489,16 +519,19 @@ function onClick(e: MouseEvent) {
       }
       modal = '';
       if (st.winner) reportModal(st, [], []);
+      play('confirm');
       break;
     case 'end': {
       const before = st.log.length;
       const battles = endSeason(st);
       marching = false;
       reportModal(st, st.log.slice(before), battles);
+      play(st.winner ? (st.winner === st.player ? 'victory' : 'defeat') : 'season');
       break;
     }
     case 'close':
       modal = '';
+      play('select');
       break;
     case 'new':
       clearSave();
