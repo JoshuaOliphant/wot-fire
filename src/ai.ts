@@ -18,7 +18,7 @@ import {
   startMarch,
   transfer,
 } from './rules';
-import type { BattleState, FactionId, GameState, Province } from './types';
+import type { BattleState, FactionId, GameState, Owner, Province } from './types';
 
 /** Rough fighting value of a garrison, counting its commander and walls. */
 function garrisonValue(s: GameState, p: Province, defending: boolean): number {
@@ -27,7 +27,7 @@ function garrisonValue(s: GameState, p: Province, defending: boolean): number {
   return p.troops * heroMult * (defending ? 1 + 0.15 * p.defense : 1);
 }
 
-function shuffle<T>(s: GameState, xs: T[]): T[] {
+export function shuffle<T>(s: GameState, xs: T[]): T[] {
   const a = [...xs];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rand(s) * (i + 1));
@@ -36,92 +36,144 @@ function shuffle<T>(s: GameState, xs: T[]): T[] {
   return a;
 }
 
-/**
- * One AI faction takes its season. Returns the battles it fought so the UI can report
- * the ones that touched the player.
- */
-export function aiTakeTurn(s: GameState, who: FactionId): BattleState[] {
-  const battles: BattleState[] = [];
+/** What one province did on its turn, for the on-screen feed. */
+export interface TurnEvent {
+  province: string;
+  owner: Owner;
+  kind: 'attack' | 'move' | 'recruit' | 'develop' | 'fortify' | 'feast' | 'tower' | 'rest';
+  text: string;
+  target?: string;
+  battle?: BattleState;
+}
+
+/** One AI-held province takes its turn. */
+export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
+  const p = s.provinces[id];
+  const who = p.owner as FactionId;
+  const ev = (kind: TurnEvent['kind'], text: string, extra: Partial<TurnEvent> = {}): TurnEvent => ({ province: id, owner: who, kind, text, ...extra });
+  if (!canAct(s, id, who)) return ev('rest', `${p.name} waits.`);
+
   const reckless = who === 'shadow' ? 0.95 : 1.5;
   // the first two seasons are a grace period: nobody marches on the player yet
   const grace = s.year === 998 && s.seasonIndex < 2;
+  const gold = s.factions[who].gold;
 
   // Capital diplomacy: sometimes court the White Tower.
-  const cap = s.factions[who].capital;
-  if (who !== 'shadow' && s.factions[who].gold > 180 && rand(s) < 0.25 && canAct(s, cap, who)) {
-    petitionTower(s, who);
+  if (who !== 'shadow' && s.factions[who].capital === id && gold > 180 && rand(s) < 0.25) {
+    const r = petitionTower(s, who);
+    if (r.ok && r.heroId) return ev('tower', `${s.heroes[r.heroId].name} of the White Tower arrives in ${p.name}.`);
   }
 
-  for (const p of shuffle(s, provincesOf(s, who))) {
-    if (!canAct(s, p.id, who) || s.winner) continue;
-    const hostile = neighbors(p.id)
-      .map((n) => s.provinces[n])
-      .filter((n) => isHostile(s, who, n.owner));
+  const hostile = neighbors(id)
+    .map((n) => s.provinces[n])
+    .filter((n) => isHostile(s, who, n.owner));
 
-    // 1. Attack the softest neighbor we clearly outmatch.
-    const mine = garrisonValue(s, p, false);
-    const targets = hostile
-      .filter((t) => !(grace && t.owner === s.player))
-      .filter((t) => !(t.id === 'tarValon' && t.owner === 'neutral' && who !== 'shadow' && mine < 200))
-      .map((t) => ({ t, ratio: (mine * 0.8) / Math.max(1, garrisonValue(s, t, true)) }))
-      .filter(({ ratio }) => ratio >= reckless)
-      .sort((a, b) => b.ratio - a.ratio);
-    if (targets.length && p.troops >= 20) {
-      const hero = bestHero(s, p.id);
-      const res = startMarch(s, p.id, targets[0].t.id, Math.floor(p.troops * 0.8), hero?.id ?? null);
-      if (isBattle(res)) {
-        autoBattle(s, res);
-        resolveBattle(s, res);
-        battles.push(res);
-      }
-      continue;
+  // 1. Attack the softest neighbor we clearly outmatch.
+  const mine = garrisonValue(s, p, false);
+  const targets = hostile
+    .filter((t) => !(grace && t.owner === s.player))
+    .filter((t) => !(t.id === 'tarValon' && t.owner === 'neutral' && who !== 'shadow' && mine < 200))
+    .map((t) => ({ t, ratio: (mine * 0.8) / Math.max(1, garrisonValue(s, t, true)) }))
+    .filter(({ ratio }) => ratio >= reckless)
+    .sort((a, b) => b.ratio - a.ratio);
+  if (targets.length && p.troops >= 20) {
+    const target = targets[0].t;
+    const hero = bestHero(s, id);
+    const sent = Math.floor(p.troops * 0.8);
+    const res = startMarch(s, id, target.id, sent, hero?.id ?? null);
+    if (isBattle(res)) {
+      autoBattle(s, res);
+      resolveBattle(s, res);
+      const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${who === 'shadow' ? 'Trollocs' : 'soldiers'}`;
+      const outcome = res.result === 'attacker' ? `and takes it!` : res.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
+      return ev('attack', `${lead} from ${p.name} against ${target.name}, ${outcome}`, { target: target.id, battle: res });
     }
-    if (who === 'shadow') {
-      // the horde does not hold back: interior packs flow to the front
-      if (!hostile.length && p.troops > 30) pushToFront(s, who, p);
-      continue;
-    }
-
-    const gold = s.factions[who].gold;
-    const threat = hostile.reduce((m, t) => Math.max(m, t.owner === 'neutral' ? 0 : t.troops), 0);
-
-    // 2. Keep the peace at home.
-    if (p.loyalty < 35 && gold >= COSTS.feast) {
-      feast(s, p.id);
-      continue;
-    }
-    // 3. Shore up a threatened border.
-    if (threat > p.troops && gold >= COSTS.recruit) {
-      if (p.defense < 2 && gold >= COSTS.fortify && rand(s) < 0.35) fortify(s, p.id);
-      else recruit(s, p.id);
-      continue;
-    }
-    // 4. Interior provinces push troops to the front.
-    if (!hostile.length && p.troops > 30 && pushToFront(s, who, p)) continue;
-    // 5. Grow.
-    if (gold >= COSTS.develop + 40 && p.wealth < 12 && rand(s) < 0.45) develop(s, p.id);
-    else if (gold >= COSTS.recruit) recruit(s, p.id);
   }
-  return battles;
+
+  // 2. Interior provinces push troops to the front (the Shadow does nothing else).
+  if (!hostile.length && p.troops > 30) {
+    const front = pushToFront(s, who, p);
+    if (front) return ev('move', `${p.name} sends troops to ${s.provinces[front].name}.`, { target: front });
+  }
+  if (who === 'shadow') return ev('rest', `Trollocs mass in ${p.name}.`);
+
+  const threat = hostile.reduce((m, t) => Math.max(m, t.owner === 'neutral' ? 0 : t.troops), 0);
+
+  // 3. Keep the peace at home.
+  if (p.loyalty < 35 && gold >= COSTS.feast && feast(s, id).ok) return ev('feast', `${p.name} holds a feast for its people.`);
+  // 4. Shore up a threatened border.
+  if (threat > p.troops && gold >= COSTS.recruit) {
+    if (p.defense < 2 && gold >= COSTS.fortify && rand(s) < 0.35 && fortify(s, id).ok) return ev('fortify', `${p.name} raises its walls.`);
+    const before = p.troops;
+    if (recruit(s, id).ok) return ev('recruit', `${p.name} calls up ${p.troops - before} men.`);
+  }
+  // 5. Grow.
+  if (gold >= COSTS.develop + 40 && p.wealth < 12 && rand(s) < 0.45 && develop(s, id).ok) return ev('develop', `${p.name} clears new fields.`);
+  if (gold >= COSTS.recruit) {
+    const before = p.troops;
+    if (recruit(s, id).ok) return ev('recruit', `${p.name} calls up ${p.troops - before} men.`);
+  }
+  p.acted = true;
+  return ev('rest', `${p.name} rests.`);
 }
 
-function pushToFront(s: GameState, who: FactionId, p: Province): boolean {
+function pushToFront(s: GameState, who: FactionId, p: Province): string | null {
   const front = neighbors(p.id)
     .map((n) => s.provinces[n])
     .filter((n) => n.owner === who && neighbors(n.id).some((m) => isHostile(s, who, s.provinces[m].owner)))
     .sort((a, b) => a.troops - b.troops);
-  if (!front.length) return false;
-  return transfer(s, p.id, front[0].id, Math.floor(p.troops * 0.7), null).ok;
+  if (!front.length) return null;
+  return transfer(s, p.id, front[0].id, Math.floor(p.troops * 0.7), null).ok ? front[0].id : null;
 }
 
-/** Player pressed End Season: everyone else moves, then the calendar advances. */
-export function endSeason(s: GameState): BattleState[] {
-  const order: FactionId[] = ['shadow', 'andor', 'cairhien', 'tear', 'illian', 'amadicia'];
-  const battles: BattleState[] = [];
-  for (const f of order) {
-    if (f === s.player || !s.factions[f].alive || s.winner) continue;
-    battles.push(...aiTakeTurn(s, f));
+// ---------- the season's turn order ----------
+
+/** Shuffle every ruled province into this season's turn order. */
+export function startSeason(s: GameState) {
+  s.turnQueue = shuffle(
+    s,
+    Object.values(s.provinces)
+      .filter((p) => p.owner !== 'neutral')
+      .map((p) => p.id),
+  );
+}
+
+/**
+ * The next province whose turn it is, or null when the season is over. Provinces that
+ * changed hands this season (and so already "acted") or fell to rebels are skipped.
+ */
+export function nextActor(s: GameState): string | null {
+  if (!s.turnQueue) startSeason(s);
+  while (s.turnQueue!.length) {
+    const id = s.turnQueue!.shift()!;
+    const p = s.provinces[id];
+    if (p.owner !== 'neutral' && !p.acted && s.factions[p.owner].alive) return id;
   }
+  return null;
+}
+
+/** Close the season and shuffle the next one. */
+export function finishSeason(s: GameState) {
   if (!s.winner) advanceSeason(s);
-  return battles;
+  startSeason(s);
+}
+
+/** Every AI province of one faction takes its turn (used by tests and simulations). */
+export function aiTakeTurn(s: GameState, who: FactionId): TurnEvent[] {
+  return shuffle(s, provincesOf(s, who))
+    .filter((p) => !s.winner && canAct(s, p.id, who))
+    .map((p) => aiProvinceTurn(s, p.id));
+}
+
+/**
+ * Run the rest of the season with the AI on every non-player province, then advance.
+ * The UI runs the same queue one step at a time instead.
+ */
+export function endSeason(s: GameState): TurnEvent[] {
+  const events: TurnEvent[] = [];
+  for (let id = nextActor(s); id && !s.winner; id = nextActor(s)) {
+    if (s.provinces[id].owner !== s.player) events.push(aiProvinceTurn(s, id));
+  }
+  finishSeason(s);
+  return events;
 }

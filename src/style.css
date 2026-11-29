@@ -69,9 +69,24 @@ button.primary:hover:not(:disabled), button.end:hover:not(:disabled) { backgroun
 .top .who { display: flex; align-items: center; }
 .top b { color: var(--ink); }
 .top .date { color: var(--gold); }
-.top .icon { margin-left: auto; padding: 8px 10px; font-size: 12px; }
+.top .icon { padding: 8px 10px; font-size: 12px; }
+.top [data-act=mute] { margin-left: auto; }
 .top .end small { display: inline; font-family: var(--pixel); font-size: 8px; margin-left: 8px; color: #f8d8a0; }
 main { flex: 1; display: grid; grid-template-columns: 1fr 360px; gap: 10px; min-height: 0; }
+.map-col { position: relative; min-height: 0; display: flex; flex-direction: column; }
+.map-col .map-wrap { flex: 1; }
+.feed {
+  position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; gap: 10px; align-items: center;
+  padding: 8px 12px; font-size: 20px; cursor: pointer; z-index: 2;
+}
+.feed b { margin-right: 6px; }
+.feed.mine { border-color: var(--gold); }
+.feed.alarm { border-color: var(--danger); animation: alarm .4s steps(1) 4; }
+@keyframes alarm { 50% { border-color: var(--frame); } }
+.blinkt { animation: blink 0.8s steps(1) infinite; }
+.coin.sm { width: 9px; height: 9px; margin-right: 3px; box-shadow: inset -2px -2px 0 #b07810, 0 0 0 1px var(--line); }
+.fine-print { margin: 2px 0 6px; font-size: 16px; color: var(--muted); }
+.top .turns { font-size: 9px; }
 .map-wrap {
   position: relative; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
   border: 3px solid var(--frame); border-radius: 7px; box-shadow: 0 0 0 3px var(--line); background: #2848a0;
@@ -185,13 +200,16 @@ aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-
   .top .wide { display: none; }
   .top .end { padding: 9px 10px; }
   main { display: flex; flex-direction: column; gap: 6px; }
-  .map-wrap { flex: 1; display: block; overflow: auto; overscroll-behavior: contain; }
+  .map-col { flex: 1; }
+  .map-wrap { display: block; overflow: auto; overscroll-behavior: contain; }
+  .feed { left: 8px; right: 8px; bottom: 8px; font-size: 18px; padding: 6px 10px; }
   .map { width: 820px; height: 574px; }
   aside { flex: 0 0 auto; max-height: 46vh; max-height: 46dvh; padding: 3px 3px env(safe-area-inset-bottom, 3px); }
   .panel { padding: 10px 12px; display: flex; flex-direction: column; }
   .panel h2 { margin: 0; }
   .panel .owner { margin: 2px 0 6px; }
-  .panel .actions { order: 1; }
+  .panel .actions, .panel .fine-print { order: 1; }
+  button small { font-size: 15px; }
   .panel .stats, .panel .heroes, .panel .nolords { order: 2; }
   .actions { grid-template-columns: repeat(3, 1fr); }
   .opt { padding-left: 10px; text-align: center; }

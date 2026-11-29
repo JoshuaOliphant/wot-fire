@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ADJ, newGame } from '../src/data';
-import { aiTakeTurn, endSeason } from '../src/ai';
+import { aiProvinceTurn, aiTakeTurn, endSeason, nextActor, startSeason } from '../src/ai';
 import {
   advanceSeason,
   autoBattle,
@@ -108,6 +108,31 @@ describe('diplomacy and the Pattern', () => {
     expect(s.year).toBe(999);
     expect(s.heroes.perrin.owner).toBe('andor');
     expect(s.heroes.perrin.location).toBe('twoRivers');
+  });
+});
+
+describe('turn order', () => {
+  it('shuffles every ruled province once per season and skips ones that already acted', () => {
+    const s = newGame('andor', 9);
+    startSeason(s);
+    const ruled = Object.values(s.provinces).filter((p) => p.owner !== 'neutral').map((p) => p.id).sort();
+    expect([...s.turnQueue!].sort()).toEqual(ruled);
+    s.provinces.caemlyn.acted = true;
+    const seen: string[] = [];
+    for (let id = nextActor(s); id; id = nextActor(s)) {
+      seen.push(id);
+      if (s.provinces[id].owner !== 'andor') aiProvinceTurn(s, id);
+      else s.provinces[id].acted = true;
+    }
+    expect(seen).not.toContain('caemlyn');
+    expect(seen.length).toBeGreaterThan(10);
+  });
+
+  it('describes what each AI province did', () => {
+    const s = newGame('andor', 4);
+    const ev = aiProvinceTurn(s, 'tear');
+    expect(ev.province).toBe('tear');
+    expect(ev.text).toMatch(/Tear/);
   });
 });
 

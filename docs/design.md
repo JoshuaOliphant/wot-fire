@@ -4,15 +4,20 @@ Goal for this slice: prove the loop is fun in about ten minutes of play. Everyth
 
 ## One season
 
-1. **Orders.** Each province you own gets one action:
+1. **Shuffle.** Every province that has a ruler goes into one turn order, shuffled fresh each season. Nations are interleaved, so a rival can strike before your neighbor gets to react.
+2. **Turns.** The game walks the order one province at a time. The map follows along and a feed window says what each AI province did ("Galldrian leads 44 from Cairhien against Plains of Maredo, and takes it!"). Attacks on your lands get a longer pause and a red alarm. The ▶ button fast-forwards.
+3. **Your provinces.** When the order reaches one of yours, it stops and waits for one order:
    - **March**: send soldiers (and optionally one lord) to a neighbor. Your own province means reinforce; anyone else's means battle, resolved on the spot.
    - **Recruit** (30g): about 25 soldiers, scaled by loyalty. Costs a little loyalty.
    - **Develop** (40g): +1 wealth, +5 loyalty.
    - **Fortify** (50g): +1 walls, up to 3. Walls cut attacker damage 12% per level.
    - **Feast** (20g): +20 loyalty.
    - **Envoys** (capital only): propose a one-year truce, or petition the White Tower.
-2. **End season.** The Shadow moves first, then every other nation, in a fixed order.
-3. **The calendar turns.** Income (Autumn pays double, Winter half), winter upkeep, loyalty drift, revolts below 15 loyalty, Trolloc spawns in the Blight, and the ta'veren check.
+   - **Pass**: do nothing.
+   A province captured earlier in the season loses its turn.
+4. **The calendar turns.** Income (Autumn pays double, Winter half), winter upkeep, loyalty drift, revolts below 15 loyalty, Trolloc spawns in the Blight, and the ta'veren check. A season report lists what happened.
+
+The turn order is saved, so reloading mid-season resumes on the same turn.
 
 Win by holding all five national capitals (Caemlyn, Cairhien, Tear, Illian, Amador) or 14 of the 19 provinces. Lose when you hold nothing.
 
@@ -55,7 +60,7 @@ AI-vs-AI over 12 seeds: every nation and the Shadow won at least once; games end
 
 ## Next, in rough order
 
-1. Let the player choose stances when the AI attacks them (defense is auto-resolved today).
+1. Let the player choose stances when the AI attacks them (defense is auto-resolved today, but now shown in the feed).
 2. Lord loyalty and defection, plus capturing and recruiting enemy lords on purpose.
 3. Separate food from gold, so winter and sieges bite.
 4. Unit types (Trollocs, cavalry, archers, Aiel) with a simple rock-paper-scissors.

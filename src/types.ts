@@ -63,6 +63,8 @@ export interface GameState {
   winner: FactionId | null;
   towerPetitions: number;
   taverenRevealed: number;
+  /** Provinces still to act this season, in shuffled order. */
+  turnQueue?: string[];
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';
