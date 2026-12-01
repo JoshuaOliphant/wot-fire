@@ -1,0 +1,90 @@
+export type FactionId = 'andor' | 'cairhien' | 'tear' | 'illian' | 'amadicia' | 'shadow';
+export type Owner = FactionId | 'neutral';
+
+export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
+export type Season = (typeof SEASONS)[number];
+
+/** Special abilities a hero brings to battle. */
+export type Trait =
+  | 'taveren' // the Pattern bends: rerolls bad luck, +15% damage
+  | 'fear' // Myrddraal gaze: enemy deals 15% less damage
+  | 'questioner' // enemy channelers cannot Weave in this battle
+  | 'warder' // a Warder's blade: +20% damage
+  | 'blademaster'; // +10% damage, takes 10% less
+
+export interface Hero {
+  id: string;
+  name: string;
+  title: string;
+  owner: Owner;
+  /** Province the hero is stationed in, or null if not yet on the map. */
+  location: string | null;
+  war: number; // 1..10, scales army damage
+  power: number; // 0..10, 5+ can Weave in battle
+  traits: Trait[];
+}
+
+export interface Province {
+  id: string;
+  name: string;
+  owner: Owner;
+  troops: number;
+  wealth: number; // gold per season
+  defense: number; // 0..3 fortification
+  loyalty: number; // 0..100
+  x: number;
+  y: number;
+  /** Whether this province already acted this season. */
+  acted: boolean;
+}
+
+export interface Faction {
+  id: FactionId;
+  name: string;
+  color: string;
+  capital: string;
+  gold: number;
+  alive: boolean;
+  blurb: string;
+}
+
+export interface GameState {
+  seed: number;
+  rngState: number;
+  year: number;
+  seasonIndex: number;
+  player: FactionId;
+  provinces: Record<string, Province>;
+  heroes: Record<string, Hero>;
+  factions: Record<FactionId, Faction>;
+  /** truces[a][b] = season count remaining (symmetric). */
+  truces: Record<string, number>;
+  log: string[];
+  winner: FactionId | null;
+  towerPetitions: number;
+  taverenRevealed: number;
+  /** Provinces still to act this season, in shuffled order. */
+  turnQueue?: string[];
+}
+
+export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';
+
+export interface ArmySide {
+  owner: Owner;
+  troops: number;
+  heroId: string | null;
+  defense: number; // only meaningful for defender
+  weaveUsed: boolean;
+}
+
+export interface BattleState {
+  attacker: ArmySide;
+  defender: ArmySide;
+  from: string;
+  to: string;
+  round: number;
+  maxRounds: number;
+  over: boolean;
+  result: 'attacker' | 'defender' | 'retreat' | null;
+  lines: string[];
+}
