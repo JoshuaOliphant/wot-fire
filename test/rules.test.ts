@@ -7,6 +7,8 @@ import {
   battleRound,
   canWeave,
   defendWithCaptains,
+  fallBack,
+  fallBackTargets,
   finishDefense,
   isBattle,
   playRound,
@@ -15,6 +17,7 @@ import {
   recruit,
   resolveBattle,
   startMarch,
+  yieldProvince,
 } from '../src/rules';
 
 describe('map', () => {
@@ -93,6 +96,7 @@ describe('defense', () => {
     s.seasonIndex = 2;
     s.provinces.cairhien.troops = 250;
     s.provinces.caemlyn.troops = 5;
+    s.provinces.maredo.troops = 250; // so Caemlyn is Cairhien's softest neighbor
     return s;
   }
 
@@ -146,6 +150,53 @@ describe('defense', () => {
     finishDefense(s, b);
     expect(s.pendingDefense).toBeUndefined();
     expect(s.provinces.caemlyn.owner).toBe('cairhien');
+  });
+
+  it('falling back hands the province over and saves nine tenths of the garrison and every lord', () => {
+    const s = underAttack();
+    s.provinces.caemlyn.troops = 39;
+    s.provinces.whitebridge.troops = 30;
+    s.heroes.elayne.location = 'caemlyn';
+    const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
+    expect(b.to).toBe('caemlyn');
+    expect(fallBackTargets(s, 'caemlyn').sort()).toEqual(['whitebridge']);
+    expect(fallBack(s, b, 'cairhien').ok).toBe(false); // not the player's
+    expect(fallBack(s, b, 'baerlon').ok).toBe(false); // not next to Caemlyn
+    expect(fallBack(s, b, 'whitebridge').ok).toBe(true);
+    expect(s.provinces.whitebridge.troops).toBe(30 + 35); // floor(39 * 0.9)
+    expect(s.heroes.morgase.location).toBe('whitebridge');
+    expect(s.heroes.elayne.location).toBe('whitebridge');
+    expect(s.provinces.caemlyn).toMatchObject({ owner: 'cairhien', troops: b.attacker.troops });
+    expect(s.heroes.galldrian.location).toBe('caemlyn');
+    expect(s.pendingDefense).toBeUndefined();
+  });
+
+  it('a fall back fills the neighbor only up to 250', () => {
+    const s = underAttack();
+    s.provinces.caemlyn.troops = 60;
+    s.provinces.cairhien.troops = 250;
+    s.provinces.whitebridge.troops = 200;
+    const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
+    expect(b.to).toBe('caemlyn');
+    fallBack(s, b, 'whitebridge');
+    expect(s.provinces.whitebridge.troops).toBe(250);
+  });
+
+  it('there is nowhere to fall back from a province with no friendly neighbor', () => {
+    const s = underAttack();
+    for (const n of ['whitebridge', 'baerlon']) s.provinces[n].owner = 'amadicia';
+    expect(fallBackTargets(s, 'caemlyn')).toEqual([]);
+  });
+
+  it('yielding disbands the garrison and its lords have nowhere to go', () => {
+    const s = underAttack();
+    const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
+    yieldProvince(s, b);
+    expect(s.provinces.caemlyn).toMatchObject({ owner: 'cairhien', troops: b.attacker.troops });
+    expect(s.pendingDefense).toBeUndefined();
+    const morgase = s.heroes.morgase;
+    // no fall back after a lost battle: fealty to the captor in Caemlyn, or exile
+    expect([['cairhien', 'caemlyn'], ['neutral', null]]).toContainEqual([morgase.owner, morgase.location]);
   });
 });
 

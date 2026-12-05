@@ -346,34 +346,13 @@ export function resolveBattle(s: GameState, b: BattleState): void {
   const attHero = b.attacker.heroId ? s.heroes[b.attacker.heroId] : null;
 
   if (b.result === 'attacker') {
-    const defender = to.owner;
-    const defenders = heroesAt(s, to.id);
     // the defenders that survive the field fall back if they can
-    const fallback = neighbors(to.id).find((n) => s.provinces[n].owner === defender && defender !== 'neutral');
+    const fallback = fallBackTargets(s, to.id)[0] ?? null;
     if (fallback && b.defender.troops > 0) {
       s.provinces[fallback].troops = Math.min(MAX_TROOPS, s.provinces[fallback].troops + b.defender.troops);
     }
-    to.owner = att;
-    to.troops = b.attacker.troops;
-    to.loyalty = 40;
-    to.defense = Math.max(0, to.defense - 1);
-    to.acted = true;
-    if (attHero) attHero.location = to.id;
-    for (const h of defenders) {
-      if (fallback) {
-        h.location = fallback;
-      } else if (h.owner !== 'shadow' && rand(s) < 0.4) {
-        h.owner = att;
-        h.location = to.id;
-        log(s, `${h.name} swears fealty to ${attName}.`);
-      } else {
-        h.owner = 'neutral';
-        h.location = null;
-        log(s, `${h.name} vanishes into exile.`);
-      }
-    }
-    log(s, `${attName} takes ${to.name} from ${defName}.`);
-    if (defender !== 'neutral') checkElimination(s, defender);
+    handleBeatenLords(s, to.id, att, fallback);
+    captureProvince(s, b);
   } else {
     to.troops = b.defender.troops;
     from.troops = Math.min(MAX_TROOPS, from.troops + b.attacker.troops);
@@ -381,6 +360,79 @@ export function resolveBattle(s: GameState, b: BattleState): void {
     log(s, b.result === 'retreat' ? `${attName} falls back from ${to.name}.` : `${defName} holds ${to.name} against ${attName}.`);
   }
   checkVictory(s);
+}
+
+/** Provinces the owner of `provinceId` holds next to it: where its army can fall back to. */
+export function fallBackTargets(s: GameState, provinceId: string): string[] {
+  const owner = s.provinces[provinceId].owner;
+  if (owner === 'neutral') return [];
+  return neighbors(provinceId).filter((n) => s.provinces[n].owner === owner);
+}
+
+/**
+ * What becomes of the lords of a province that falls to `captor`: they ride to `fallback` if
+ * there is one, otherwise each swears fealty (40%, never a Shadow lord) or goes into exile.
+ */
+export function handleBeatenLords(s: GameState, provinceId: string, captor: FactionId, fallback: string | null): void {
+  for (const h of heroesAt(s, provinceId)) {
+    if (fallback) {
+      h.location = fallback;
+    } else if (h.owner !== 'shadow' && rand(s) < 0.4) {
+      h.owner = captor;
+      h.location = provinceId;
+      log(s, `${h.name} swears fealty to ${ownerName(s, captor)}.`);
+    } else {
+      h.owner = 'neutral';
+      h.location = null;
+      log(s, `${h.name} vanishes into exile.`);
+    }
+  }
+}
+
+/** The attacker of `b` takes its target: its army becomes the garrison and its lord moves in. */
+function captureProvince(s: GameState, b: BattleState): void {
+  const to = s.provinces[b.to];
+  const att = b.attacker.owner as FactionId;
+  const defender = to.owner;
+  to.owner = att;
+  to.troops = b.attacker.troops;
+  to.loyalty = 40;
+  to.defense = Math.max(0, to.defense - 1);
+  to.acted = true;
+  if (b.attacker.heroId) s.heroes[b.attacker.heroId].location = to.id;
+  log(s, `${ownerName(s, att)} takes ${to.name} from ${ownerName(s, defender)}.`);
+  if (defender !== 'neutral') checkElimination(s, defender);
+}
+
+/** The pending defense ends without a battle: the attacker walks in. */
+function concede(s: GameState, b: BattleState, line: string): void {
+  b.over = true;
+  b.result = 'attacker';
+  b.lines.push(line);
+  delete s.pendingDefense;
+  captureProvince(s, b);
+  checkVictory(s);
+}
+
+/** FALL BACK: nine tenths of the garrison and every lord withdraw to `to`; the attacker takes the province. */
+export function fallBack(s: GameState, b: BattleState, to: string): ActionResult {
+  if (!fallBackTargets(s, b.to).includes(to)) return fail('You can only fall back to a province of yours next to it.');
+  const from = s.provinces[b.to];
+  const dest = s.provinces[to];
+  const moved = Math.floor(from.troops * 0.9);
+  dest.troops = Math.min(MAX_TROOPS, dest.troops + moved);
+  handleBeatenLords(s, from.id, b.attacker.owner as FactionId, to);
+  log(s, `${ownerName(s, from.owner)} falls back from ${from.name} to ${dest.name} with ${moved} men.`);
+  concede(s, b, `The garrison of ${from.name} falls back to ${dest.name}.`);
+  return ok;
+}
+
+/** YIELD: the garrison disbands and the province is handed over; its lords have nowhere to go. */
+export function yieldProvince(s: GameState, b: BattleState): void {
+  const from = s.provinces[b.to];
+  log(s, `${ownerName(s, from.owner)} yields ${from.name} without a fight.`);
+  handleBeatenLords(s, from.id, b.attacker.owner as FactionId, null);
+  concede(s, b, `${from.name} opens its gates.`);
 }
 
 function checkElimination(s: GameState, f: FactionId) {

@@ -8,6 +8,8 @@ import {
   dateLabel,
   defendWithCaptains,
   develop,
+  fallBack,
+  fallBackTargets,
   feast,
   finishDefense,
   fortify,
@@ -27,6 +29,7 @@ import {
   startMarch,
   strength,
   truceLeft,
+  yieldProvince,
   type ActionResult,
 } from './rules';
 import { isMuted, play, toggleMute } from './sfx';
@@ -332,17 +335,31 @@ function battleResultText(state: GameState, b: BattleState): string {
   return b.result === 'attacker' ? `DEFEAT. ${name} IS LOST.` : b.result === 'retreat' ? `THE ENEMY FALLS BACK. ${name} HOLDS.` : `VICTORY! ${name} HOLDS.`;
 }
 
+/** Whether the defense window is showing the list of provinces to fall back to. */
+let pickingFallBack = false;
+
 /** An AI army is at the gates of one of the player's provinces: how to meet it. */
 function defenseModal(state: GameState, b: BattleState) {
   const to = state.provinces[b.to];
   const lords = heroesAt(state, to.id);
+  const targets = fallBackTargets(state, to.id);
+  const saved = Math.floor(to.troops * 0.9);
+  const choices = pickingFallBack
+    ? `<p>Fall back with <b>${saved}</b> men${lords.length ? ' and every lord' : ''} to:</p>
+      <div class="choices">${targets
+        .map((id) => `<button class="opt" data-act="fallback-to" data-to="${id}">${esc(state.provinces[id].name.toUpperCase())}<small>${state.provinces[id].troops} men there</small></button>`)
+        .join('')}</div>
+      <div class="row"><button data-act="fallback-cancel">BACK</button></div>`
+    : `<div class="choices">
+      <button class="opt" data-act="fight">FIGHT<small>command each round</small></button>
+      <button class="opt" data-act="captains">LET CAPTAINS DECIDE<small>fight it out for you</small></button>
+      <button class="opt" data-act="fallback" ${targets.length ? '' : 'disabled'}>FALL BACK<small>${targets.length ? `save ${saved} men, lose it` : 'no land of yours next to it'}</small></button>
+      <button class="opt" data-act="yield">YIELD<small>disband, lords at risk</small></button>
+    </div>`;
   modal = `<div class="win modal battle" data-defense><h2>${esc(ownerName(state, b.attacker.owner).toUpperCase())} MARCHES ON ${esc(to.name.toUpperCase())}</h2>
     <p class="muted">From ${esc(state.provinces[b.from].name)}. ${lords.length ? `Your lords here: ${lords.map((h) => esc(h.name)).join(', ')}.` : 'No lords defend it.'}</p>
     <div class="field">${armySide(state, b.attacker, 'ATTACKER', false)}${armySide(state, b.defender, 'YOUR GARRISON', true)}</div>
-    <div class="choices">
-      <button class="opt" data-act="fight">FIGHT<small>command each round</small></button>
-      <button class="opt" data-act="captains">LET CAPTAINS DECIDE<small>fight it out for you</small></button>
-    </div></div>`;
+    ${choices}</div>`;
 }
 
 function battleModal(state: GameState, b: BattleState) {
@@ -479,6 +496,7 @@ function run() {
 
 /** A defense was applied to the map: show how it went and hand control back to the turn order. */
 function afterDefense(st: GameState, b: BattleState, delay: number) {
+  pickingFallBack = false;
   // rebuilt rather than patched, since a reload clears the feed while the attack waits
   feed = { province: b.from, owner: b.attacker.owner, kind: 'attack', text: attackText(st, b), target: b.to, battle: b };
   selected = centerOn = b.to;
@@ -706,6 +724,33 @@ function onClick(e: MouseEvent) {
       battleModal(st, battle);
       play('march');
       break;
+    case 'fallback':
+    case 'fallback-cancel':
+      if (!st.pendingDefense) break;
+      pickingFallBack = act === 'fallback';
+      defenseModal(st, st.pendingDefense);
+      play('select');
+      break;
+    case 'fallback-to': {
+      const b = st.pendingDefense;
+      if (!b) break;
+      const r = fallBack(st, b, actEl!.dataset.to!);
+      flash(r);
+      if (r.ok) {
+        toast = `You fall back to ${st.provinces[actEl!.dataset.to!].name}.`;
+        afterDefense(st, b, 900);
+      }
+      break;
+    }
+    case 'yield': {
+      const b = st.pendingDefense;
+      if (!b) break;
+      yieldProvince(st, b);
+      toast = `${st.provinces[b.to].name} opens its gates.`;
+      play('defeat');
+      afterDefense(st, b, 900);
+      break;
+    }
     case 'captains': {
       const pending = st.pendingDefense;
       if (!pending) break;

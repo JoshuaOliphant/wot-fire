@@ -56,7 +56,7 @@ export function attackText(s: GameState, b: BattleState): string {
   const from = s.provinces[b.from].name;
   const to = s.provinces[b.to].name;
   if (!b.over) return `${lead} from ${from} against ${to}!`;
-  const outcome = b.result === 'attacker' ? `and takes it!` : b.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
+  const outcome = b.result === 'attacker' ? (b.round === 0 ? 'and takes it unopposed.' : `and takes it!`) : b.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
   return `${lead} from ${from} against ${to}, ${outcome}`;
 }
 
