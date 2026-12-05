@@ -27,10 +27,12 @@ import {
   neighbors,
   ownerName,
   petitionTower,
+  payRansom,
   playRound,
   playerLost,
   proposeTruce,
   provincesOf,
+  ransomPrice,
   recruit,
   recruitCaptive,
   recruitChance,
@@ -436,7 +438,26 @@ function captiveModal(state: GameState, id: string) {
     </div></div>`;
 }
 
+/** The season report on screen, kept so paying a ransom can redraw it. */
+let report: { lines: string[]; hits: number } | null = null;
+
+/** PAY / REFUSE rows for the player's captive lords offered back this season. */
+function ransomRows(state: GameState): string {
+  const offers = state.ransomOffers ?? [];
+  if (!offers.length) return '';
+  const gold = state.factions[state.player].gold;
+  return `<h3>RANSOM</h3><table class="dip">${offers
+    .map((id) => {
+      const h = state.heroes[id];
+      const price = ransomPrice(h);
+      return `<tr><td><img class="portrait sm" src="${portrait(h)}" alt=""></td><td>${esc(h.name)}<div class="muted">held by ${esc(ownerName(state, h.captiveOf!))}</div></td>
+        <td><button data-act="ransom-pay" data-id="${id}" ${gold < price ? 'disabled' : ''}><span class="coin sm"></span>${price} PAY</button><button data-act="ransom-refuse" data-id="${id}">REFUSE</button></td></tr>`;
+    })
+    .join('')}</table>`;
+}
+
 function reportModal(state: GameState, lines: string[], hits: number) {
+  report = { lines, hits };
   const over = state.winner
     ? `<p class="result">${state.winner === state.player ? 'THE WESTLANDS KNEEL TO YOU. THE WHEEL WEAVES YOUR NAME INTO LEGEND.' : `${esc(state.factions[state.winner].name.toUpperCase())} HAS UNITED THE WESTLANDS.`}</p>`
     : playerLost(state)
@@ -446,6 +467,7 @@ function reportModal(state: GameState, lines: string[], hits: number) {
     ${over}
     ${hits ? `<p><b>${hits}</b> attack${hits > 1 ? 's' : ''} on your lands this season.</p>` : ''}
     <ol class="blog">${lines.map((l) => `<li>${esc(l)}</li>`).join('') || '<li>A quiet season.</li>'}</ol>
+    ${over ? '' : ransomRows(state)}
     <div class="row">${over ? '<button data-act="new">NEW GAME</button>' : ''}<button class="primary" data-act="close">OK</button></div></div>`;
 }
 
@@ -804,6 +826,20 @@ function onClick(e: MouseEvent) {
         modal = '';
         timer = setTimeout(run, 300);
       }
+      break;
+    }
+    case 'ransom-pay':
+    case 'ransom-refuse': {
+      const id = actEl!.dataset.id!;
+      if (act === 'ransom-pay') {
+        const r = payRansom(st, id);
+        flash(r);
+        if (r.ok) toast = `${st.heroes[id].name} is home.`;
+      } else {
+        st.ransomOffers = (st.ransomOffers ?? []).filter((x) => x !== id);
+        play('select');
+      }
+      if (report) reportModal(st, report.lines, report.hits);
       break;
     }
     case 'fallback':

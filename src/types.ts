@@ -77,6 +77,8 @@ export interface GameState {
   pendingDefense?: BattleState;
   /** Lords the player's army took captive, awaiting the player's decision. */
   pendingCaptives?: string[];
+  /** The player's captive lords offered back for ransom this season; cleared at the next season turn. */
+  ransomOffers?: string[];
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';

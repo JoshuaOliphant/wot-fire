@@ -155,7 +155,7 @@ Gemfire's signature system: each army is four regular units plus one optional **
 | Mechanic | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
 | Capture chance | The losing commander may be captured; near-certain if they had nowhere to retreat; always when a family's last province falls [T]. | C | A defending lord with nowhere to fall back is taken captive to the victor's capital (the Shadow exiles instead). | DONE (#7) |
-| Ransom | For a vassal, the loser's family is offered ransom in gold or (pricier) food; paid ransom goes to the winning province [T][H][N]. | C | None. | MISSING |
+| Ransom | For a vassal, the loser's family is offered ransom in gold or (pricier) food; paid ransom goes to the winning province [T][H][N]. | C | Each season the captive's nation is offered them for 40 + 10 x war gold: an AI nation pays when it holds the price plus 50, the player gets PAY / REFUSE in the season report; four unpaid seasons and the lord goes home (exile if their nation fell). | DONE (#8) |
 | Recruit / Release / Banish | If unpaid (or a ruler): **Recruit** (much likelier than Defection; recruiting a ruler takes their whole family), **Release** (lowers their Military), **Banish** (gone forever, triggers succession) [T][H][N]. | C | The player picks RECRUIT (chance shown, falls with war, rises once their nation has fallen), RANSOM, RELEASE (war -1) or EXILE; AI captors try to recruit once, else hold for ransom. | DONE (#7) |
 
 ## 8. Events
@@ -217,7 +217,7 @@ These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
 1. ~~Player chooses to **Fight / Retreat / Surrender** when attacked~~ (done: #4, #5).
 2. ~~**Champion cooldown** across battles~~ (done: #6).
-3. **Captives: Ransom / Recruit / Release / Exile** (captives done: #7) plus **Defection** from the capital (design.md #2).
+3. **Captives: Ransom / Recruit / Release / Exile** (captives and ransom done: #7, #8) plus **Defection** from the capital (design.md #2).
 4. **Lord governing stat** + **Change Lord**; Develop and Feast scale with it.
 5. **Food** as a second resource with a harvest, a market, and army rations (design.md #3).
 6. **Events**: seasonal regional disasters, plague, small windfalls; good-event odds rise with development.

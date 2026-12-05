@@ -20,7 +20,9 @@ import {
   holdForRansom,
   isBattle,
   isResting,
+  payRansom,
   rand,
+  ransomPrice,
   recruitCaptive,
   recruitChance,
   releaseCaptive,
@@ -491,6 +493,71 @@ describe('captives', () => {
     autoBattle(s, b);
     resolveBattle(s, b);
     expect(s.heroes.elayne).toMatchObject({ owner: 'andor', captiveOf: null, location: 'cairhien' });
+  });
+
+  /** `who` holds `id` for ransom, taken from the province it stands in. */
+  function held(id: string, who: 'andor' | 'cairhien') {
+    const s = newGame('andor', 8);
+    handleBeatenLords(s, s.heroes[id].location!, who, null);
+    holdForRansom(s, id);
+    return s;
+  }
+
+  it('an AI nation that can spare the price buys its lord back, and the gold goes to the captor', () => {
+    const s = held('barthanes', 'andor');
+    expect(ransomPrice(s.heroes.barthanes)).toBe(90); // 40 + 10 x war 5
+    s.factions.cairhien.gold = 1000;
+    const before = { andor: s.factions.andor.gold, cairhien: s.factions.cairhien.gold };
+    advanceSeason(s);
+    expect(s.heroes.barthanes).toMatchObject({ captiveOf: null, owner: 'cairhien', location: 'cairhien' });
+    expect(s.factions.cairhien.gold).toBeLessThan(before.cairhien); // paid 90, earned a season's income
+    expect(s.factions.andor.gold - before.andor).toBeGreaterThanOrEqual(90);
+  });
+
+  it('an AI nation pays only when it holds the price plus 50', () => {
+    const probe = held('barthanes', 'andor');
+    probe.factions.cairhien.gold = 0;
+    advanceSeason(probe);
+    expect(probe.heroes.barthanes).toMatchObject({ captiveOf: 'andor', ransomSeasons: 1 });
+    const income = probe.factions.cairhien.gold;
+    for (const [extra, paid] of [[49, false], [50, true]] as const) {
+      const s = held('barthanes', 'andor');
+      s.factions.cairhien.gold = 90 + extra - income;
+      advanceSeason(s);
+      expect(s.heroes.barthanes.captiveOf === null).toBe(paid);
+    }
+  });
+
+  it('the player is offered their captive lord each season and may pay', () => {
+    const s = held('elayne', 'cairhien');
+    advanceSeason(s);
+    expect(s.ransomOffers).toEqual(['elayne']);
+    const price = ransomPrice(s.heroes.elayne); // 70
+    s.factions.andor.gold = price - 1;
+    expect(payRansom(s, 'elayne').ok).toBe(false);
+    s.factions.andor.gold = price;
+    const cairhien = s.factions.cairhien.gold;
+    expect(payRansom(s, 'elayne').ok).toBe(true);
+    expect(s.factions.andor.gold).toBe(0);
+    expect(s.factions.cairhien.gold).toBe(cairhien + price);
+    expect(s.heroes.elayne).toMatchObject({ captiveOf: null, owner: 'andor', location: 'caemlyn' });
+    expect(payRansom(s, 'elayne').ok).toBe(false); // the offer is gone
+  });
+
+  it('after four unpaid seasons the lord goes home, or into exile if their nation has fallen', () => {
+    const s = held('elayne', 'cairhien');
+    s.factions.cairhien.alive = true;
+    const s2 = held('barthanes', 'andor');
+    s2.factions.cairhien.alive = false;
+    for (let i = 0; i < 4; i++) (advanceSeason(s), advanceSeason(s2));
+    expect(s.heroes.elayne.captiveOf).toBe('cairhien');
+    expect(s.ransomOffers).toEqual(['elayne']);
+    expect(s2.heroes.barthanes.captiveOf).toBe('andor'); // a fallen nation pays nothing
+    advanceSeason(s);
+    advanceSeason(s2);
+    expect(s.heroes.elayne).toMatchObject({ captiveOf: null, location: 'caemlyn' });
+    expect(s.ransomOffers).toEqual([]);
+    expect(s2.heroes.barthanes).toMatchObject({ captiveOf: null, owner: 'neutral', location: null });
   });
 });
 

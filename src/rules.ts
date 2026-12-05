@@ -509,6 +509,53 @@ export function exileCaptive(s: GameState, heroId: string): void {
   exile(s, h);
 }
 
+/** What a captive's nation pays to have them back. */
+export const ransomPrice = (h: Hero) => 40 + 10 * h.war;
+/** Seasons a ransom stays on offer before the captor gives up and lets the lord go. */
+export const RANSOM_SEASONS = 4;
+
+/** PAY: the player buys back one of their lords on offer this season. */
+export function payRansom(s: GameState, heroId: string): ActionResult {
+  const h = s.heroes[heroId];
+  if (!s.ransomOffers?.includes(heroId) || !h.captiveOf) return fail('That offer is gone.');
+  const price = ransomPrice(h);
+  if (!spend(s, s.player, price)) return fail('Not enough gold.');
+  settleRansom(s, h, price);
+  return ok;
+}
+
+function settleRansom(s: GameState, h: Hero, price: number) {
+  const captor = h.captiveOf!;
+  s.factions[captor].gold += price;
+  log(s, `${ownerName(s, h.owner)} pays ${price} gold to ${ownerName(s, captor)} to ransom ${h.name}.`);
+  if (s.ransomOffers) s.ransomOffers = s.ransomOffers.filter((id) => id !== h.id);
+  goHome(s, h);
+}
+
+/**
+ * Each season turn, every lord held for ransom is offered back to their nation. An AI nation
+ * pays when it holds the price plus 50; the player's lords go into `ransomOffers`. A fallen
+ * nation pays nothing. After RANSOM_SEASONS unpaid offers the lord goes home, or into exile.
+ */
+function offerRansoms(s: GameState): void {
+  s.ransomOffers = [];
+  for (const h of Object.values(s.heroes)) {
+    if (!h.captiveOf || h.ransomSeasons === undefined) continue;
+    h.ransomSeasons += 1;
+    if (h.ransomSeasons > RANSOM_SEASONS) {
+      log(s, `No ransom comes for ${h.name}. ${ownerName(s, h.captiveOf)} lets them go.`);
+      goHome(s, h);
+      continue;
+    }
+    const home = homeNation(s, h);
+    if (home === s.player) s.ransomOffers.push(h.id);
+    else if (home && s.factions[home].gold >= ransomPrice(h) + 50) {
+      s.factions[home].gold -= ransomPrice(h);
+      settleRansom(s, h, ransomPrice(h));
+    }
+  }
+}
+
 /** RANSOM: hold the captive until their nation pays. */
 export function holdForRansom(s: GameState, heroId: string): void {
   const h = s.heroes[heroId];
@@ -682,6 +729,8 @@ export function advanceSeason(s: GameState): void {
       }
     }
   }
+
+  offerRansoms(s);
 
   // unrest: badly treated provinces declare independence
   for (const p of Object.values(s.provinces)) {
