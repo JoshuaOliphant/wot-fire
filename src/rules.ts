@@ -29,6 +29,9 @@ export function isResting(s: GameState, h: Hero): boolean {
   return (h.restUntil ?? 0) > seasonNumber(s);
 }
 
+/** A channeler (power 5+) who is not resting: can Weave in a battle this season. */
+export const canChannel = (s: GameState, h: Hero) => h.power >= 5 && !isResting(s, h);
+
 export const COSTS = { recruit: 30, develop: 40, fortify: 50, feast: 20, petition: 100 } as const;
 export const RECRUIT_AMOUNT = 25;
 export const MAX_TROOPS = 250;
@@ -242,7 +245,7 @@ function heroOf(s: GameState, side: ArmySide): Hero | null {
 export function canWeave(s: GameState, side: ArmySide, other: ArmySide): boolean {
   const h = heroOf(s, side);
   const o = heroOf(s, other);
-  return !!h && h.power >= 5 && !side.weaveUsed && !isResting(s, h) && !(o?.traits.includes('questioner'));
+  return !!h && canChannel(s, h) && !side.weaveUsed && !(o?.traits.includes('questioner'));
 }
 
 function damage(s: GameState, me: ArmySide, them: ArmySide, mine: Stance, theirs: Stance, isDefender: boolean): number {

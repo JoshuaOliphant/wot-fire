@@ -9,7 +9,7 @@ import {
   fortify,
   isBattle,
   isHostile,
-  isResting,
+  canChannel,
   neighbors,
   petitionTower,
   provincesOf,
@@ -25,7 +25,7 @@ import type { BattleState, FactionId, GameState, Owner, Province } from './types
 function garrisonValue(s: GameState, p: Province, defending: boolean): number {
   const h = bestHero(s, p.id);
   // a channeler resting after a Weave fights on their war rating alone
-  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && h.power >= 5 && !isResting(s, h) ? 0.25 : 0);
+  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && canChannel(s, h) ? 0.25 : 0);
   return p.troops * heroMult * (defending ? 1 + 0.15 * p.defense : 1);
 }
 

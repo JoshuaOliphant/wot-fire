@@ -150,7 +150,9 @@ describe('channelers rest', () => {
     const old = JSON.parse(JSON.stringify(s));
     for (const h of Object.values(old.heroes) as { restUntil?: number }[]) delete h.restUntil;
     expect(Object.values(old.heroes).some((h) => isResting(old, h as never))).toBe(false);
+    const before = seasonNumber(old);
     endSeason(old); // the game carries on
+    expect(seasonNumber(old)).toBe(before + 1);
   });
 
   it('a resting channeler gives up command to a better fighter', () => {

@@ -5,6 +5,7 @@ import {
   COSTS,
   FALL_BACK_SHARE,
   canAct,
+  canChannel,
   canWeave,
   dateLabel,
   defendWithCaptains,
@@ -150,7 +151,7 @@ function mapSvg(state: GameState): string {
       const heroes = heroesAt(state, p.id);
       const isCap = Object.values(state.factions).some((f) => f.alive && f.capital === p.id && f.id === p.owner);
       const pips = heroes
-        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${h.power >= 5 && !isResting(state, h) ? 'pip-ch' : 'pip'}"/>`)
+        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${canChannel(state, h) ? 'pip-ch' : 'pip'}"/>`)
         .join('');
       const ready = p.owner === state.player && !p.acted && !state.winner;
       const w = String(p.troops).length * 9 + 12;
@@ -326,7 +327,7 @@ function army(owner: Owner, troops: number, facingLeft: boolean): string {
 function armySide(state: GameState, a: BattleState['attacker'], label: string, left: boolean): string {
   const h = a.heroId ? state.heroes[a.heroId] : null;
   return `<div class="side">
-    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div>${h && isResting(state, h) ? '<div class="rest">RESTING</div>' : ''}</div></div>
+    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div>${h && isResting(state, h) ? `<div class="rest">RESTING · ${seasonLabel(h.restUntil!).toUpperCase()}</div>` : ''}</div></div>
     <div class="big">${a.troops}</div>
     <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
   </div>`;

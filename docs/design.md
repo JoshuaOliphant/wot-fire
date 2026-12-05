@@ -29,7 +29,7 @@ Up to 6 rounds. Each round both sides pick a stance:
 | --- | --- | --- | --- |
 | Charge | x1.35 | x1.15 | |
 | Hold | x0.8 | x0.75 | |
-| Weave | x0.8 + a burst of `power*4+8` | x0.9 | Lord with power 5+, once per battle |
+| Weave | x0.8 + a burst of `power*4+8` | x0.9 | Lord with power 5+, once per battle, not while resting |
 | Retreat | 0 | x0.5 | Attacker goes home; defender abandons the province |
 
 Base damage is 16% of your soldiers, scaled by your commander's war rating and a luck roll. If the attacker has not broken the defenders by round 6, the attack fails.
@@ -38,7 +38,7 @@ Base damage is 16% of your soldiers, scaled by your commander's war rating and a
 
 The genre usually has a handful of magic artifacts that let their holder summon monsters. Here the One Power and the Pattern fill that slot instead:
 
-- **Channelers** (Elayne, Lord Brend, Ba'alzamon, Aes Sedai) can **Weave** once per battle for a big burst of damage.
+- **Channelers** (Elayne, Lord Brend, Ba'alzamon, Aes Sedai) can **Weave** once per battle for a big burst of damage. Weaving spends them: they rest the next full season (two if their side lost), still leading on their war rating, and rivals strike while they rest.
 - **Questioners** (Asunawa) stop enemy channelers from weaving in any battle they are in.
 - **Myrddraal** make the enemy fight at 85%.
 - **The White Tower** sends Moiraine, then Lan, then Verin to whoever pays 100 gold, or for free if you hold Tar Valon. Amadicia and the Shadow cannot ask.

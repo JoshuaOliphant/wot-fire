@@ -207,7 +207,7 @@ Good events become more frequent when you Develop and Give Food regularly; Prote
 
 These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
-- **Collectible guardians → bonded channelers and artifacts.** Already started: Weave. A cooldown ("she rests after drawing so deeply") and fatigue per use map cleanly onto saidar/saidin limits.
+- **Collectible guardians → bonded channelers and artifacts.** Weave, with a rest after drawing so deeply (#6). Fatigue per use would map onto saidar/saidin limits too.
 - **Hired 5th units → hired companies.** Aiel septs (no fences stop them? or fast), Ogier (fortify bonus), Seanchan damane (late scenario), Whitecloak free companies, Band-style mercenaries. Trollocs are the Shadow's.
 - **Search items → angreal and ter'angreal**, rare, boosting Power or War.
 - **Regional disasters → the Dark One's touch**: endless summer drought, Blight winters in the Borderlands, Erinin floods.
@@ -215,8 +215,8 @@ These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
 ## 13. Suggested build order (by value per effort)
 
-1. Player chooses to **Fight / Retreat / Surrender** when attacked (design.md #1). Small, closes a visible gap.
-2. **Champion cooldown** across battles (rest seasons after Weaving). Tiny change, adds Gemfire's best strategic window.
+1. ~~Player chooses to **Fight / Retreat / Surrender** when attacked~~ (done: #4, #5).
+2. ~~**Champion cooldown** across battles~~ (done: #6).
 3. **Captives: Ransom / Recruit / Release / Exile** plus **Defection** from the capital (design.md #2).
 4. **Lord governing stat** + **Change Lord**; Develop and Feast scale with it.
 5. **Food** as a second resource with a harvest, a market, and army rations (design.md #3).
