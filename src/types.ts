@@ -22,6 +22,16 @@ export interface Hero {
   war: number; // 1..10, scales army damage
   power: number; // 0..10, 5+ can Weave in battle
   traits: Trait[];
+  /** First season number (see `seasonNumber`) the lord may Weave again; missing means rested. */
+  restUntil?: number;
+  /** The nation holding this lord captive at its capital (`location`); `owner` stays their nation. */
+  captiveOf?: FactionId | null;
+  /** Seasons held for ransom so far; missing when not held for ransom. */
+  ransomSeasons?: number;
+  /** The captor already tried to win this captive over and was refused. */
+  recruitTried?: boolean;
+  /** Sent away for good: the Tower will not send them again. */
+  exiled?: boolean;
 }
 
 export interface Province {
@@ -65,9 +75,16 @@ export interface GameState {
   taverenRevealed: number;
   /** Provinces still to act this season, in shuffled order. */
   turnQueue?: string[];
+  /** An AI army declared against the player and waiting for the player's answer; no round fought yet. */
+  pendingDefense?: BattleState;
+  /** Lords the player's army took captive, awaiting the player's decision. */
+  pendingCaptives?: string[];
+  /** The player's captive lords offered back for ransom this season; cleared at the next season turn. */
+  ransomOffers?: string[];
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';
+export type Side = 'attacker' | 'defender';
 
 export interface ArmySide {
   owner: Owner;
@@ -82,6 +99,8 @@ export interface BattleState {
   defender: ArmySide;
   from: string;
   to: string;
+  /** Troops the attacker marched with, before any losses. */
+  sent: number;
   round: number;
   maxRounds: number;
   over: boolean;

@@ -1,47 +1,61 @@
-import { aiProvinceTurn, finishSeason, nextActor, type TurnEvent } from './ai';
-import { FACTIONS, newGame } from './data';
+import { aiProvinceTurn, attackText, finishSeason, nextActor, type TurnEvent } from './ai';
+import { FACTIONS, RULERS, newGame } from './data';
 import { RAMPS, RW, SCALE, buildGrid, paintMap, portrait, soldier, type MapGrid } from './pixel';
 import {
   COSTS,
-  aiStance,
-  battleRound,
+  FALL_BACK_SHARE,
   canAct,
+  canChannel,
   canWeave,
+  captivesAt,
   dateLabel,
+  defendWithCaptains,
   develop,
+  exileCaptive,
+  fallBack,
+  fallBackGain,
+  fallBackTargets,
   feast,
+  finishDefense,
   fortify,
   heroesAt,
+  holdForRansom,
+  towerLeft,
+  homeNation,
   isBattle,
+  isResting,
   isHostile,
   neighbors,
   ownerName,
   petitionTower,
+  payRansom,
+  playRound,
   playerLost,
   proposeTruce,
   provincesOf,
+  ransomPrice,
   recruit,
+  recruitCaptive,
+  recruitChance,
+  refuseRansom,
+  releaseCaptive,
   resolveBattle,
   season,
+  seasonLabel,
   startMarch,
   strength,
+  swayChance,
+  swayLord,
   truceLeft,
+  yieldProvince,
   type ActionResult,
 } from './rules';
 import { isMuted, play, toggleMute } from './sfx';
-import type { BattleState, FactionId, GameState, Hero, Owner, Province, Stance } from './types';
+import type { BattleState, FactionId, GameState, Hero, Owner, Province, Side, Stance } from './types';
 
 const SAVE_KEY = 'westlands-aflame-save-v1';
 const W = 1000;
 const H = 700;
-const RULERS: Record<FactionId, string> = {
-  andor: 'morgase',
-  cairhien: 'galldrian',
-  tear: 'sunamon',
-  illian: 'brend',
-  amadicia: 'niall',
-  shadow: 'baalzamon',
-};
 
 let s: GameState | null = null;
 let grid: MapGrid | null = null;
@@ -102,13 +116,19 @@ function traitLabel(t: Hero['traits'][number]): string {
   return { taveren: "TA'VEREN", fear: 'FEAR', questioner: 'QUESTIONER', warder: 'WARDER', blademaster: 'BLADEMASTER' }[t];
 }
 
-function heroCard(h: Hero): string {
+/** "RESTING · WEAVES WINTER 998" for a channeler resting after a Weave, else ''. */
+function restLabel(state: GameState, h: Hero): string {
+  return isResting(state, h) ? `RESTING · WEAVES ${seasonLabel(h.restUntil!).toUpperCase()}` : '';
+}
+
+function heroCard(state: GameState, h: Hero): string {
+  const rest = restLabel(state, h);
   return `<li class="hero">
     <img class="portrait" src="${portrait(h)}" alt="">
     <div><b>${esc(h.name)}</b><div class="muted">${esc(h.title)}</div>
     <div class="hstats"><span>WAR ${h.war}</span>${h.power >= 5 ? `<span class="pw">POWER ${h.power}</span>` : ''}${h.traits
       .map((t) => `<span class="trait">${traitLabel(t)}</span>`)
-      .join('')}</div></div></li>`;
+      .join('')}${rest ? `<span class="rest">${rest}</span>` : ''}</div></div></li>`;
 }
 
 function flash(r: ActionResult | { ok: boolean; reason?: string }) {
@@ -136,7 +156,7 @@ function mapSvg(state: GameState): string {
       const heroes = heroesAt(state, p.id);
       const isCap = Object.values(state.factions).some((f) => f.alive && f.capital === p.id && f.id === p.owner);
       const pips = heroes
-        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${h.power >= 5 ? 'pip-ch' : 'pip'}"/>`)
+        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${canChannel(state, h) ? 'pip-ch' : 'pip'}"/>`)
         .join('');
       const ready = p.owner === state.player && !p.acted && !state.winner;
       const w = String(p.troops).length * 9 + 12;
@@ -199,8 +219,19 @@ function provincePanel(state: GameState): string {
       <div><dt>WALL</dt><dd>${'■'.repeat(p.defense)}${'□'.repeat(3 - p.defense)}</dd></div>
       <div><dt>LOYAL</dt><dd>${p.loyalty}</dd></div>
     </dl>
-    ${heroes.length ? `<ul class="heroes">${heroes.map(heroCard).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
+    ${heroes.length ? `<ul class="heroes">${heroes.map((h) => heroCard(state, h)).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
+    ${held(state, p.id)}
+    ${mine && state.factions[state.player].capital === p.id ? ransomRows(state) : ''}
   </div>`;
+}
+
+/** "Held: Galldrian (Cairhien), ..." for the captives kept in a province. */
+function held(state: GameState, provinceId: string): string {
+  const cs = captivesAt(state, provinceId);
+  if (!cs.length) return '';
+  return `<p class="held"><span class="muted">HELD:</span> ${cs
+    .map((h) => `${esc(h.name)} <span class="muted">(${h.owner === 'neutral' ? 'no nation' : esc(state.factions[h.owner].name)}${h.ransomSeasons !== undefined ? ', ransom' : ''})</span>`)
+    .join(', ')}</p>`;
 }
 
 function actionButtons(state: GameState, p: Province): string {
@@ -224,7 +255,7 @@ function actionButtons(state: GameState, p: Province): string {
     ${btn('develop', 'DEVELOP', COSTS.develop, '+1 income')}
     ${btn('fortify', 'FORTIFY', COSTS.fortify, '+1 wall')}
     ${btn('feast', 'FEAST', COSTS.feast, '+20 loyalty')}
-    ${isCap ? btn('diplomacy', 'ENVOYS', 0, 'truce, Tower') : ''}
+    ${isCap ? btn('diplomacy', 'ENVOYS', 0, 'truce, sway, Tower') : ''}
     ${btn('pass', 'PASS', 0, 'do nothing')}
   </div>
   <p class="fine-print">Numbers next to the coin are the gold cost.</p>`;
@@ -275,7 +306,7 @@ function marchModal(state: GameState, from: string, to: string) {
       ${heroes
         .map(
           (h, i) =>
-            `<label class="pickopt"><input type="radio" name="hero" value="${h.id}" ${i === 0 ? 'checked' : ''}><img class="portrait sm" src="${portrait(h)}" alt=""><span>${esc(h.name)}<small>WAR ${h.war}${h.power >= 5 ? ` · POWER ${h.power}` : ''}</small></span></label>`,
+            `<label class="pickopt"><input type="radio" name="hero" value="${h.id}" ${i === 0 ? 'checked' : ''}><img class="portrait sm" src="${portrait(h)}" alt=""><span>${esc(h.name)}<small>WAR ${h.war}${h.power >= 5 ? ` · POWER ${h.power}` : ''}${isResting(state, h) ? ` · ${restLabel(state, h)}` : ''}</small></span></label>`,
         )
         .join('')}
     </div>
@@ -286,7 +317,7 @@ function marchModal(state: GameState, from: string, to: string) {
 function diplomacyModal(state: GameState) {
   const rivals = (Object.keys(state.factions) as FactionId[]).filter((f) => f !== state.player && state.factions[f].alive);
   const tv = state.provinces.tarValon.owner;
-  const towerLeft = ['moiraine', 'lan', 'verin'].filter((id) => state.heroes[id].owner === 'neutral' && !state.heroes[id].location).length;
+  const towerLeftN = towerLeft(state).length;
   modal = `<div class="win modal"><h2>ENVOYS</h2>
     <p class="muted">Sending envoys uses your capital's order this season.</p>
     <table class="dip">${rivals
@@ -298,9 +329,30 @@ function diplomacyModal(state: GameState) {
         <td>${f === 'shadow' || t ? '' : `<button data-act="truce" data-f="${f}" data-gift="0">ASK</button><button data-act="truce" data-f="${f}" data-gift="60">+60G</button>`}</td></tr>`;
       })
       .join('')}</table>
+    ${swaySection(state)}
     <h3>THE WHITE TOWER</h3>
-    <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or a Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeft} left.</p>
-    <div class="row"><button data-act="close">BACK</button><button class="primary" data-act="tower" ${towerLeft ? '' : 'disabled'}>PETITION</button></div></div>`;
+    <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or a Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeftN} left.</p>
+    <div class="row"><button data-act="close">BACK</button><button class="primary" data-act="tower" ${towerLeftN ? '' : 'disabled'}>PETITION</button></div></div>`;
+}
+
+/** Enemy lords the player's envoys could win over, with the chance for each. */
+function swaySection(state: GameState): string {
+  const gold = state.factions[state.player].gold;
+  const rows = Object.values(state.heroes)
+    .map((h) => ({ h, chance: swayChance(state, state.player, h.id) }))
+    .filter(({ chance }) => chance > 0)
+    .sort((a, b) => b.chance - a.chance);
+  if (!rows.length) return '';
+  return `<h3>SWAY A LORD</h3>
+    <p class="muted">For ${COSTS.sway} gold, envoys may win a lord to your court. They come alone; their land stays where it is.</p>
+    <table class="dip">${rows
+      .map(
+        ({ h, chance }) => `<tr><td><img class="portrait sm" src="${portrait(h)}" alt=""></td>
+        <td>${esc(h.name)}<div class="muted">${crest(h.owner)}${ownerName(state, h.owner)} · WAR ${h.war}</div></td>
+        <td>${Math.round(chance * 100)}%</td>
+        <td><button data-act="sway" data-id="${h.id}" ${gold < COSTS.sway ? 'disabled' : ''}>SWAY</button></td></tr>`,
+      )
+      .join('')}</table>`;
 }
 
 function army(owner: Owner, troops: number, facingLeft: boolean): string {
@@ -309,36 +361,74 @@ function army(owner: Owner, troops: number, facingLeft: boolean): string {
   return Array.from({ length: n }, () => `<img src="${src}" alt="">`).join('');
 }
 
-function battleModal(state: GameState, b: BattleState) {
-  const side = (a: BattleState['attacker'], label: string, left: boolean) => {
-    const h = a.heroId ? state.heroes[a.heroId] : null;
-    return `<div class="side">
-      <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div></div></div>
-      <div class="big">${a.troops}</div>
-      <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
+function armySide(state: GameState, a: BattleState['attacker'], label: string, left: boolean): string {
+  const h = a.heroId ? state.heroes[a.heroId] : null;
+  return `<div class="side">
+    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div>${h && isResting(state, h) ? `<div class="rest">${restLabel(state, h)}</div>` : ''}</div></div>
+    <div class="big">${a.troops}</div>
+    <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
+  </div>`;
+}
+
+const playerSideOf = (state: GameState, b: BattleState): Side => (b.attacker.owner === state.player ? 'attacker' : 'defender');
+
+/** Whether the player came out of a finished battle on top. */
+const playerWon = (state: GameState, b: BattleState) => (b.result === 'attacker') === (playerSideOf(state, b) === 'attacker');
+
+function battleResultText(state: GameState, b: BattleState): string {
+  const name = esc(state.provinces[b.to].name.toUpperCase());
+  if (playerSideOf(state, b) === 'attacker') {
+    return b.result === 'attacker' ? `VICTORY! ${name} IS YOURS.` : b.result === 'retreat' ? 'YOU FALL BACK TO REGROUP.' : 'THE ATTACK IS BROKEN.';
+  }
+  return b.result === 'attacker' ? `DEFEAT. ${name} IS LOST.` : b.result === 'retreat' ? `THE ENEMY FALLS BACK. ${name} HOLDS.` : `VICTORY! ${name} HOLDS.`;
+}
+
+/** Whether the defense window is showing the list of provinces to fall back to. */
+let pickingFallBack = false;
+
+/** An AI army is at the gates of one of the player's provinces: how to meet it. */
+function defenseModal(state: GameState, b: BattleState) {
+  const to = state.provinces[b.to];
+  const lords = heroesAt(state, to.id);
+  const targets = fallBackTargets(state, to.id);
+  const saved = Math.floor(to.troops * FALL_BACK_SHARE);
+  const choices = pickingFallBack
+    ? `<p>Fall back with up to <b>${saved}</b> men${lords.length ? ' and every lord' : ''} to:</p>
+      <div class="choices">${targets
+        .map((id) => `<button class="opt" data-act="fallback-to" data-to="${id}">${esc(state.provinces[id].name.toUpperCase())}<small>+${fallBackGain(state, to.id, id)} men (${state.provinces[id].troops} there)</small></button>`)
+        .join('')}</div>
+      <div class="row"><button data-act="fallback-cancel">BACK</button></div>`
+    : `<div class="choices">
+      <button class="opt" data-act="fight">FIGHT<small>command each round</small></button>
+      <button class="opt" data-act="captains">LET CAPTAINS DECIDE<small>fight it out for you</small></button>
+      <button class="opt" data-act="fallback" ${targets.length ? '' : 'disabled'}>FALL BACK<small>${targets.length ? `save ${saved} men, lose it` : 'no land of yours next to it'}</small></button>
+      <button class="opt" data-act="yield">YIELD<small>disband, lords at risk</small></button>
     </div>`;
-  };
-  const playerSide = b.attacker.owner === state.player ? 'attacker' : 'defender';
+  modal = `<div class="win modal battle" data-defense><h2>${esc(ownerName(state, b.attacker.owner).toUpperCase())} MARCHES ON ${esc(to.name.toUpperCase())}</h2>
+    <p class="muted">From ${esc(state.provinces[b.from].name)}. ${lords.length ? `Your lords here: ${lords.map((h) => esc(h.name)).join(', ')}.` : 'No lords defend it.'}</p>
+    <div class="field">${armySide(state, b.attacker, 'ATTACKER', false)}${armySide(state, b.defender, 'YOUR GARRISON', true)}</div>
+    ${choices}</div>`;
+}
+
+function battleModal(state: GameState, b: BattleState) {
+  const playerSide = playerSideOf(state, b);
   const me = b[playerSide];
   const them = playerSide === 'attacker' ? b.defender : b.attacker;
+  const myLord = me.heroId ? state.heroes[me.heroId] : null;
   const controls = b.over
-    ? `<p class="result">${
-        b.result === 'attacker'
-          ? b.attacker.owner === state.player
-            ? `VICTORY! ${esc(state.provinces[b.to].name.toUpperCase())} IS YOURS.`
-            : 'DEFEAT.'
-          : b.result === 'retreat'
-            ? 'YOU FALL BACK TO REGROUP.'
-            : 'THE ATTACK IS BROKEN.'
-      }</p><div class="row"><button class="primary" data-act="battle-done">CONTINUE</button></div>`
+    ? `<p class="result">${battleResultText(state, b)}</p><div class="row"><button class="primary" data-act="battle-done">CONTINUE</button></div>`
     : `<div class="stances">
         <button class="opt" data-act="stance" data-s="charge">CHARGE<small>hit hard</small></button>
         <button class="opt" data-act="stance" data-s="hold">HOLD<small>brace</small></button>
-        <button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>
-        <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>go home</small></button></div>`;
+        ${
+          myLord && isResting(state, myLord)
+            ? `<button class="opt" disabled>RESTING<small>${seasonLabel(myLord.restUntil!).toUpperCase()}</small></button>`
+            : `<button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>`
+        }
+        <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>${playerSide === 'attacker' ? 'go home' : 'abandon it'}</small></button></div>`;
   modal = `<div class="win modal battle"><h2>BATTLE OF ${esc(state.provinces[b.to].name.toUpperCase())}</h2>
     <p class="muted">ROUND ${b.round}/${b.maxRounds}</p>
-    <div class="field ${battleFx}">${side(b.attacker, 'ATTACKER', false)}${side(b.defender, 'DEFENDER', true)}</div>
+    <div class="field ${battleFx}">${armySide(state, b.attacker, playerSide === 'attacker' ? 'YOU ATTACK' : 'ATTACKER', false)}${armySide(state, b.defender, playerSide === 'defender' ? 'YOU DEFEND' : 'DEFENDER', true)}</div>
     <ol class="blog">${b.lines
       .slice(-4)
       .map((l) => `<li>${esc(l)}</li>`)
@@ -346,7 +436,52 @@ function battleModal(state: GameState, b: BattleState) {
     ${controls}</div>`;
 }
 
+/** The player's army took a lord captive: decide their fate. */
+function captiveModal(state: GameState, id: string) {
+  const h = state.heroes[id];
+  const home = homeNation(state, h);
+  const nation = home ? `of ${esc(state.factions[home].name)}` : 'their nation has fallen';
+  const chance = Math.round(recruitChance(state, id) * 100);
+  const shadow = h.owner === 'shadow';
+  const opt = (act: string, label: string, note: string, enabled = true) =>
+    `<button class="opt" data-act="captive" data-do="${act}" data-id="${id}" ${enabled ? '' : 'disabled'}>${label}<small>${note}</small></button>`;
+  modal = `<div class="win modal" data-captive><h2>A CAPTIVE</h2>
+    <ul class="heroes">${heroCard(state, h)}</ul>
+    <p>${esc(h.name)}, ${nation}, is in your hands at ${esc(state.provinces[h.location!].name)}.</p>
+    <div class="choices">
+      ${shadow ? '' : opt('recruit', 'RECRUIT', h.recruitTried ? 'refused you' : `${chance}% to swear fealty`, !h.recruitTried && chance > 0)}
+      ${shadow ? '' : opt('ransom', 'RANSOM', home ? 'hold until they pay' : 'no one is left to pay', !!home)}
+      ${shadow ? '' : opt('release', 'RELEASE', 'send home, war -1')}
+      ${opt('exile', 'EXILE', 'gone for good')}
+    </div></div>`;
+}
+
+/** The season report on screen, kept so paying a ransom can redraw it. */
+let report: { lines: string[]; hits: number } | null = null;
+
+/** Log lines added since `last` was the newest (the log is capped, so indexes shift). */
+function logSince(state: GameState, last: string | undefined): string[] {
+  const i = last === undefined ? -1 : state.log.lastIndexOf(last);
+  return state.log.slice(i + 1);
+}
+
+/** PAY / REFUSE rows for the player's captive lords offered back this season. */
+function ransomRows(state: GameState): string {
+  const offers = state.ransomOffers ?? [];
+  if (!offers.length) return '';
+  const gold = state.factions[state.player].gold;
+  return `<h3>RANSOM</h3><table class="dip">${offers
+    .map((id) => {
+      const h = state.heroes[id];
+      const price = ransomPrice(h);
+      return `<tr><td><img class="portrait sm" src="${portrait(h)}" alt=""></td><td>${esc(h.name)}<div class="muted">held by ${esc(ownerName(state, h.captiveOf!))}</div></td>
+        <td><button data-act="ransom-pay" data-id="${id}" ${gold < price ? 'disabled' : ''}><span class="coin sm"></span>${price} PAY</button><button data-act="ransom-refuse" data-id="${id}">REFUSE</button></td></tr>`;
+    })
+    .join('')}</table>`;
+}
+
 function reportModal(state: GameState, lines: string[], hits: number) {
+  report = { lines, hits };
   const over = state.winner
     ? `<p class="result">${state.winner === state.player ? 'THE WESTLANDS KNEEL TO YOU. THE WHEEL WEAVES YOUR NAME INTO LEGEND.' : `${esc(state.factions[state.winner].name.toUpperCase())} HAS UNITED THE WESTLANDS.`}</p>`
     : playerLost(state)
@@ -356,6 +491,7 @@ function reportModal(state: GameState, lines: string[], hits: number) {
     ${over}
     ${hits ? `<p><b>${hits}</b> attack${hits > 1 ? 's' : ''} on your lands this season.</p>` : ''}
     <ol class="blog">${lines.map((l) => `<li>${esc(l)}</li>`).join('') || '<li>A quiet season.</li>'}</ol>
+    ${over ? '' : ransomRows(state)}
     <div class="row">${over ? '<button data-act="new">NEW GAME</button>' : ''}<button class="primary" data-act="close">OK</button></div></div>`;
 }
 
@@ -400,6 +536,23 @@ function run() {
   clearTimeout(timer);
   if (!s || s.winner || playerLost(s) || battle || modal) return render();
   const st = s;
+  const captive = st.pendingCaptives?.[0];
+  if (captive) {
+    selected = centerOn = st.heroes[captive].location;
+    captiveModal(st, captive);
+    return render();
+  }
+  if (st.pendingDefense) {
+    // an attack on the player is waiting (also after a reload): nothing moves until it is answered
+    const b = st.pendingDefense;
+    selected = centerOn = b.to;
+    if (b.round > 0) {
+      battle = b; // a defense the player was already fighting resumes where it stood
+      battleModal(st, b);
+    } else defenseModal(st, b);
+    play('march');
+    return render();
+  }
   const id = nextActor(st);
   if (!id) {
     // the season is over: income, spawns, the Pattern, then a fresh shuffle
@@ -427,16 +580,34 @@ function run() {
     return render();
   }
   actor = id;
-  const ev = aiProvinceTurn(st, id);
+  const ev = aiProvinceTurn(st, id, { holdPlayerDefense: true });
   feed = ev;
   selected = id;
   centerOn = id;
   const hitsMe = ev.battle && (ev.battle.defender.owner === st.player);
   if (hitsMe) hitsThisSeason += 1;
+  if (ev.pending) {
+    save();
+    render();
+    timer = setTimeout(run, fast ? 300 : 1200); // let the feed show the march, then ask
+    return;
+  }
   if (ev.kind === 'attack') play(hitsMe ? 'march' : 'hit');
   save();
   render();
   const delay = fast ? 220 : hitsMe ? 2200 : ev.kind === 'attack' ? 1300 : ev.kind === 'rest' ? 450 : 750;
+  timer = setTimeout(run, delay);
+}
+
+/** A defense was applied to the map: show how it went and hand control back to the turn order. */
+function afterDefense(st: GameState, b: BattleState, delay: number) {
+  pickingFallBack = false;
+  // rebuilt rather than patched, since a reload clears the feed while the attack waits
+  feed = { province: b.from, owner: b.attacker.owner, kind: 'attack', text: attackText(st, b), target: b.to, battle: b };
+  selected = centerOn = b.to;
+  modal = '';
+  if (st.winner) reportModal(st, [], 0);
+  actor = null;
   timer = setTimeout(run, delay);
 }
 
@@ -588,6 +759,15 @@ function onClick(e: MouseEvent) {
       if (r.ok) playerDone();
       break;
     }
+    case 'sway': {
+      const id = actEl!.dataset.id!;
+      const r = swayLord(st, st.player, id);
+      flash(r);
+      if (r.ok) toast = r.joined ? `${st.heroes[id].name} rides to your court.` : `${st.heroes[id].name} refuses your envoys.`;
+      modal = '';
+      if (r.ok) playerDone();
+      break;
+    }
     case 'tower': {
       const r = petitionTower(st, st.player);
       flash(r);
@@ -620,15 +800,26 @@ function onClick(e: MouseEvent) {
       const mine = actEl!.dataset.s as Stance;
       const usedBefore = battle.attacker.weaveUsed || battle.defender.weaveUsed;
       const lenBefore = battle.lines.length;
-      battleRound(st, battle, mine, aiStance(st, battle, 'defender'));
+      playRound(st, battle, playerSideOf(st, battle), mine);
       const wove = battle.lines.slice(lenBefore).some((l) => l.includes('weaves'));
       battleFx = wove ? 'fx-weave' : 'fx-hit';
       play(wove || (!usedBefore && battle.attacker.weaveUsed) ? 'weave' : 'hit');
-      if (battle.over) setTimeout(() => play(battle?.result === 'attacker' ? 'victory' : 'defeat'), 450);
+      if (battle.over) {
+        const won = playerWon(st, battle);
+        setTimeout(() => play(won ? 'victory' : 'defeat'), 450);
+      }
       battleModal(st, battle);
       break;
     }
-    case 'battle-done':
+    case 'battle-done': {
+      const defending = !!battle && playerSideOf(st, battle) === 'defender';
+      if (battle && defending) {
+        finishDefense(st, battle);
+        afterDefense(st, battle, 500);
+        battle = null;
+        play('confirm');
+        break;
+      }
       if (battle) {
         resolveBattle(st, battle);
         if (battle.result === 'attacker') selected = battle.to;
@@ -639,6 +830,94 @@ function onClick(e: MouseEvent) {
       play('confirm');
       playerDone();
       break;
+    }
+    case 'fight':
+      if (!st.pendingDefense) break;
+      // fought on the saved pending defense itself, so a reload resumes the battle instead of replaying it
+      battle = st.pendingDefense;
+      battleModal(st, battle);
+      play('march');
+      break;
+    case 'captive': {
+      const id = actEl!.dataset.id!;
+      const h = st.heroes[id];
+      if (!h.captiveOf) break;
+      const what = actEl!.dataset.do;
+      if (what === 'recruit') {
+        const joined = recruitCaptive(st, id);
+        toast = joined ? `${h.name} swears fealty to you.` : `${h.name} refuses you.`;
+        play(joined ? 'victory' : 'error');
+      } else {
+        if (what === 'ransom') holdForRansom(st, id);
+        else if (what === 'release') releaseCaptive(st, id);
+        else exileCaptive(st, id);
+        play('confirm');
+      }
+      // a refused lord stays in the window to be ransomed, released or exiled
+      if (h.captiveOf && h.recruitTried && st.pendingCaptives?.includes(id)) captiveModal(st, id);
+      else {
+        modal = '';
+        timer = setTimeout(run, 300);
+      }
+      break;
+    }
+    case 'ransom-pay':
+    case 'ransom-refuse': {
+      const id = actEl!.dataset.id!;
+      if (act === 'ransom-pay') {
+        const last = st.log[st.log.length - 1];
+        const r = payRansom(st, id);
+        flash(r);
+        if (r.ok) {
+          toast = `${st.heroes[id].name} is home.`;
+          if (report && modal.includes('data-report')) {
+            report.lines = [...report.lines, ...logSince(st, last)];
+            seasonStart = st.log.length; // already shown in this report
+          }
+        }
+      } else {
+        refuseRansom(st, id);
+        play('select');
+      }
+      if (report && modal.includes('data-report')) reportModal(st, report.lines, report.hits);
+      break;
+    }
+    case 'fallback':
+    case 'fallback-cancel':
+      if (!st.pendingDefense) break;
+      pickingFallBack = act === 'fallback' && fallBackTargets(st, st.pendingDefense.to).length > 0;
+      defenseModal(st, st.pendingDefense);
+      play('select');
+      break;
+    case 'fallback-to': {
+      const b = st.pendingDefense;
+      if (!b) break;
+      const r = fallBack(st, b, actEl!.dataset.to!);
+      flash(r);
+      if (r.ok) {
+        toast = `You fall back to ${st.provinces[actEl!.dataset.to!].name}.`;
+        afterDefense(st, b, 900);
+      }
+      break;
+    }
+    case 'yield': {
+      const b = st.pendingDefense;
+      if (!b) break;
+      if (!yieldProvince(st, b).ok) break;
+      toast = `${st.provinces[b.to].name} opens its gates.`;
+      play('defeat');
+      afterDefense(st, b, 900);
+      break;
+    }
+    case 'captains': {
+      const pending = st.pendingDefense;
+      if (!pending) break;
+      const b = defendWithCaptains(st)!;
+      toast = playerWon(st, b) ? `${st.provinces[b.to].name} holds.` : `${st.provinces[b.to].name} falls.`;
+      play(playerWon(st, b) ? 'victory' : 'defeat');
+      afterDefense(st, b, 900);
+      break;
+    }
     case 'close': {
       const wasReport = modal.includes('data-report');
       modal = '';
@@ -660,7 +939,8 @@ function onClick(e: MouseEvent) {
     default:
       return;
   }
-  if (!battle) save(); // never persist a half-fought battle
+  // never persist a half-fought attack of the player's; a defense is saved round by round
+  if (!battle || battle === st.pendingDefense) save();
   render();
 }
 
@@ -668,7 +948,7 @@ export function mount(el: HTMLElement) {
   root = el;
   root.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !battle) {
+    if (e.key === 'Escape' && !battle && !s?.pendingDefense && !s?.pendingCaptives?.length) {
       if (modal.includes('data-report')) timer = setTimeout(run, 300);
       modal = '';
       marching = false;
