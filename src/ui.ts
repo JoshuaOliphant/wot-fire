@@ -1,5 +1,5 @@
 import { aiProvinceTurn, attackText, finishSeason, nextActor, type TurnEvent } from './ai';
-import { FACTIONS, newGame } from './data';
+import { FACTIONS, RULERS, newGame } from './data';
 import { RAMPS, RW, SCALE, buildGrid, paintMap, portrait, soldier, type MapGrid } from './pixel';
 import {
   COSTS,
@@ -55,14 +55,6 @@ import type { BattleState, FactionId, GameState, Hero, Owner, Province, Side, St
 const SAVE_KEY = 'westlands-aflame-save-v1';
 const W = 1000;
 const H = 700;
-const RULERS: Record<FactionId, string> = {
-  andor: 'morgase',
-  cairhien: 'galldrian',
-  tear: 'sunamon',
-  illian: 'brend',
-  amadicia: 'niall',
-  shadow: 'baalzamon',
-};
 
 let s: GameState | null = null;
 let grid: MapGrid | null = null;

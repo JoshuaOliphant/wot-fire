@@ -628,13 +628,15 @@ describe('diplomacy and the Pattern', () => {
 
   it('a lord is easier to sway for a stronger nation and harder for a great warrior', () => {
     const s = newGame('andor', 2);
-    expect(swayChance(s, 'andor', 'sunamon')).toBeGreaterThan(swayChance(s, 'andor', 'rodrivar')); // both of Tear: war 5 vs 7
+    const veteran = swayChance(s, 'andor', 'rodrivar');
+    s.heroes.rodrivar.war = 3;
+    expect(swayChance(s, 'andor', 'rodrivar')).toBeGreaterThan(veteran);
     const before = swayChance(s, 'andor', 'barthanes');
     s.provinces.caemlyn.troops += strength(s, 'cairhien');
     expect(swayChance(s, 'andor', 'barthanes')).toBeGreaterThan(before);
   });
 
-  it('Shadow lords, ta\'veren, captives and your own lords cannot be swayed', () => {
+  it('Shadow lords, ta\'veren, captives, rulers, truce partners\' lords and your own lords cannot be swayed', () => {
     const s = newGame('cairhien', 2);
     for (let i = 0; i < 4; i++) advanceSeason(s); // Perrin appears for Andor
     expect(s.heroes.perrin.owner).toBe('andor');
@@ -645,8 +647,13 @@ describe('diplomacy and the Pattern', () => {
     expect(swayChance(s, 'cairhien', 'gregorin')).toBe(0);
     expect(swayLord(s, 'cairhien', 'fade').ok).toBe(false);
     expect(s.provinces.cairhien.acted).toBe(false);
+    expect(swayChance(s, 'cairhien', 'morgase')).toBe(0); // a ruler never leaves her throne
+    expect(swayChance(s, 'cairhien', 'nobody')).toBe(0);
+    expect(swayChance(s, 'cairhien', 'rodrivar')).toBeGreaterThan(0);
+    s.truces['cairhien|tear'] = 4;
+    expect(swayChance(s, 'cairhien', 'rodrivar')).toBe(0); // not while a truce holds
     s.factions.cairhien.gold = 10;
-    expect(swayLord(s, 'cairhien', 'morgase')).toEqual({ ok: false, reason: 'Not enough gold.' });
+    expect(swayLord(s, 'cairhien', 'bryne')).toEqual({ ok: false, reason: 'Not enough gold.' });
   });
 
   it("ta'veren appear in the Two Rivers each spring", () => {

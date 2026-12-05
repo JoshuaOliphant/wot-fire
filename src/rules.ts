@@ -1,4 +1,4 @@
-import { ADJ, TAVEREN, TOWER_RECRUITS } from './data';
+import { ADJ, RULERS, TAVEREN, TOWER_RECRUITS } from './data';
 import type { ArmySide, BattleState, FactionId, GameState, Hero, Owner, Province, Season, Side, Stance } from './types';
 import { SEASONS } from './types';
 
@@ -202,8 +202,9 @@ export function proposeTruce(s: GameState, who: FactionId, target: FactionId, gi
  */
 export function swayChance(s: GameState, who: FactionId, heroId: string): number {
   const h = s.heroes[heroId];
+  if (!h || !h.location || h.captiveOf || h.traits.includes('taveren') || RULERS[h.owner as FactionId] === h.id) return 0;
   const nation = homeNation(s, h);
-  if (!nation || nation === who || nation === 'shadow' || !h.location || h.captiveOf || h.traits.includes('taveren')) return 0;
+  if (!nation || nation === who || nation === 'shadow' || !isHostile(s, who, nation)) return 0;
   const edge = Math.max(-1, Math.min(1, Math.log2(Math.max(1, strength(s, who)) / Math.max(1, strength(s, nation)))));
   return Math.max(0.05, Math.min(0.6, 0.35 + 0.15 * edge - 0.03 * h.war));
 }

@@ -12,7 +12,7 @@ Goal for this slice: prove the loop is fun in about ten minutes of play. Everyth
    - **Develop** (40g): +1 wealth, +5 loyalty.
    - **Fortify** (50g): +1 walls, up to 3. Walls cut attacker damage 12% per level.
    - **Feast** (20g): +20 loyalty.
-   - **Envoys** (capital only): propose a one-year truce, or petition the White Tower.
+   - **Envoys** (capital only): propose a one-year truce, sway an enemy lord (not a ruler, not a truce partner's) for 50 gold, or petition the White Tower.
    - **Pass**: do nothing.
    A province captured earlier in the season loses its turn.
 4. **The calendar turns.** Income (Autumn pays double, Winter half), winter upkeep, loyalty drift, revolts below 15 loyalty, Trolloc spawns in the Blight, and the ta'veren check. A season report lists what happened.
