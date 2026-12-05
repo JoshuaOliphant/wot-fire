@@ -36,6 +36,7 @@ import {
   recruit,
   recruitCaptive,
   recruitChance,
+  refuseRansom,
   releaseCaptive,
   resolveBattle,
   season,
@@ -225,6 +226,7 @@ function provincePanel(state: GameState): string {
     </dl>
     ${heroes.length ? `<ul class="heroes">${heroes.map((h) => heroCard(state, h)).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
     ${held(state, p.id)}
+    ${mine && state.factions[state.player].capital === p.id ? ransomRows(state) : ''}
   </div>`;
 }
 
@@ -440,6 +442,12 @@ function captiveModal(state: GameState, id: string) {
 
 /** The season report on screen, kept so paying a ransom can redraw it. */
 let report: { lines: string[]; hits: number } | null = null;
+
+/** Log lines added since `last` was the newest (the log is capped, so indexes shift). */
+function logSince(state: GameState, last: string | undefined): string[] {
+  const i = last === undefined ? -1 : state.log.lastIndexOf(last);
+  return state.log.slice(i + 1);
+}
 
 /** PAY / REFUSE rows for the player's captive lords offered back this season. */
 function ransomRows(state: GameState): string {
@@ -832,14 +840,19 @@ function onClick(e: MouseEvent) {
     case 'ransom-refuse': {
       const id = actEl!.dataset.id!;
       if (act === 'ransom-pay') {
+        const last = st.log[st.log.length - 1];
         const r = payRansom(st, id);
         flash(r);
-        if (r.ok) toast = `${st.heroes[id].name} is home.`;
+        if (r.ok) {
+          toast = `${st.heroes[id].name} is home.`;
+          if (report) report.lines = [...report.lines, ...logSince(st, last)];
+          seasonStart = st.log.length; // already shown in this report
+        }
       } else {
-        st.ransomOffers = (st.ransomOffers ?? []).filter((x) => x !== id);
+        refuseRansom(st, id);
         play('select');
       }
-      if (report) reportModal(st, report.lines, report.hits);
+      if (report && modal.includes('data-report')) reportModal(st, report.lines, report.hits);
       break;
     }
     case 'fallback':

@@ -438,7 +438,7 @@ export function captorDecides(s: GameState, ids: string[]): void {
   for (const id of ids) if (s.heroes[id].captiveOf && !recruitCaptive(s, id)) holdForRansom(s, id);
 }
 
-/** A captive set free by events, not by their captor: home to their capital, or exile if their nation is gone. */
+/** A captive set free without the RELEASE penalty (ransomed, let go, or their captor fell): home to their capital, or exile if their nation is gone. */
 function goHome(s: GameState, h: Hero) {
   setFree(s, h);
   const home = homeNation(s, h);
@@ -461,6 +461,7 @@ function setFree(s: GameState, h: Hero) {
   delete h.ransomSeasons;
   delete h.recruitTried;
   if (s.pendingCaptives) s.pendingCaptives = s.pendingCaptives.filter((id) => id !== h.id);
+  if (s.ransomOffers) s.ransomOffers = s.ransomOffers.filter((id) => id !== h.id);
 }
 
 /** Chance a captive swears fealty to their captor: less for a great warrior, more once their nation has fallen. */
@@ -524,11 +525,15 @@ export function payRansom(s: GameState, heroId: string): ActionResult {
   return ok;
 }
 
+/** REFUSE: the player turns down this season's offer for one of their lords. */
+export function refuseRansom(s: GameState, heroId: string): void {
+  if (s.ransomOffers) s.ransomOffers = s.ransomOffers.filter((id) => id !== heroId);
+}
+
 function settleRansom(s: GameState, h: Hero, price: number) {
   const captor = h.captiveOf!;
   s.factions[captor].gold += price;
   log(s, `${ownerName(s, h.owner)} pays ${price} gold to ${ownerName(s, captor)} to ransom ${h.name}.`);
-  if (s.ransomOffers) s.ransomOffers = s.ransomOffers.filter((id) => id !== h.id);
   goHome(s, h);
 }
 
@@ -549,10 +554,7 @@ function offerRansoms(s: GameState): void {
     }
     const home = homeNation(s, h);
     if (home === s.player) s.ransomOffers.push(h.id);
-    else if (home && s.factions[home].gold >= ransomPrice(h) + 50) {
-      s.factions[home].gold -= ransomPrice(h);
-      settleRansom(s, h, ransomPrice(h));
-    }
+    else if (home && s.factions[home].gold >= ransomPrice(h) + 50 && spend(s, home, ransomPrice(h))) settleRansom(s, h, ransomPrice(h));
   }
 }
 
@@ -730,8 +732,6 @@ export function advanceSeason(s: GameState): void {
     }
   }
 
-  offerRansoms(s);
-
   // unrest: badly treated provinces declare independence
   for (const p of Object.values(s.provinces)) {
     if (p.owner !== 'neutral' && p.owner !== 'shadow' && p.loyalty < 15 && p.id !== s.factions[p.owner].capital) {
@@ -744,6 +744,9 @@ export function advanceSeason(s: GameState): void {
       checkElimination(s, was);
     }
   }
+
+  // after unrest, so no offer is made for a lord whose captor has just fallen
+  offerRansoms(s);
 
   // the Pattern weaves around the Two Rivers, once a year from the second spring
   if (now === 'Spring' && s.taverenRevealed < TAVEREN.length) {

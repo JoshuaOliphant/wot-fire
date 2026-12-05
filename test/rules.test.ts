@@ -23,6 +23,7 @@ import {
   payRansom,
   rand,
   ransomPrice,
+  refuseRansom,
   recruitCaptive,
   recruitChance,
   releaseCaptive,
@@ -542,6 +543,30 @@ describe('captives', () => {
     expect(s.factions.cairhien.gold).toBe(cairhien + price);
     expect(s.heroes.elayne).toMatchObject({ captiveOf: null, owner: 'andor', location: 'caemlyn' });
     expect(payRansom(s, 'elayne').ok).toBe(false); // the offer is gone
+  });
+
+  it('a refused offer cannot be paid until next season, when it comes again', () => {
+    const s = held('elayne', 'cairhien');
+    advanceSeason(s);
+    s.factions.andor.gold = 1000;
+    refuseRansom(s, 'elayne');
+    expect(payRansom(s, 'elayne').ok).toBe(false);
+    advanceSeason(s);
+    expect(s.ransomOffers).toEqual(['elayne']);
+  });
+
+  it('a lord freed another way is no longer on offer', () => {
+    const s = held('elayne', 'cairhien');
+    advanceSeason(s);
+    expect(s.ransomOffers).toEqual(['elayne']);
+    s.provinces.caemlyn.troops = 250;
+    s.provinces.cairhien.troops = 0;
+    const b = startMarch(s, 'caemlyn', 'cairhien', 250, null);
+    if (!isBattle(b)) throw new Error('expected battle');
+    autoBattle(s, b);
+    resolveBattle(s, b);
+    expect(s.heroes.elayne.captiveOf).toBeNull();
+    expect(s.ransomOffers).toEqual([]);
   });
 
   it('after four unpaid seasons the lord goes home, or into exile if their nation has fallen', () => {
