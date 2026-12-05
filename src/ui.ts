@@ -3,6 +3,7 @@ import { FACTIONS, newGame } from './data';
 import { RAMPS, RW, SCALE, buildGrid, paintMap, portrait, soldier, type MapGrid } from './pixel';
 import {
   COSTS,
+  FALL_BACK_SHARE,
   canAct,
   canWeave,
   dateLabel,
@@ -344,7 +345,7 @@ function defenseModal(state: GameState, b: BattleState) {
   const to = state.provinces[b.to];
   const lords = heroesAt(state, to.id);
   const targets = fallBackTargets(state, to.id);
-  const saved = Math.floor(to.troops * 0.9);
+  const saved = Math.floor(to.troops * FALL_BACK_SHARE);
   const choices = pickingFallBack
     ? `<p>Fall back with up to <b>${saved}</b> men${lords.length ? ' and every lord' : ''} to:</p>
       <div class="choices">${targets

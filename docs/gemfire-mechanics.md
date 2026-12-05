@@ -135,7 +135,7 @@ Gemfire's signature system: each army is four regular units plus one optional **
 
 | Mechanic | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
-| Defender's choice | When attacked: **Fight, Retreat, or Surrender** before the battle [T][N]. Retreat moves the lord and troops to a neighbor or Home, may get the lord captured [T][N]. | C | When an AI army marches on the player, the turn stops: FIGHT (player picks the defender's stance each round) or LET CAPTAINS DECIDE. Fall back and yield before battle: #5. | PARTIAL (#4) |
+| Defender's choice | When attacked: **Fight, Retreat, or Surrender** before the battle [T][N]. Retreat moves the lord and troops to a neighbor or Home, may get the lord captured [T][N]. | C | When an AI army marches on the player, the turn stops: FIGHT (player picks the defender's stance each round), LET CAPTAINS DECIDE, FALL BACK (nine tenths of the garrison and every lord to a neighbor of yours) or YIELD. | DONE (#4, #5) |
 | Tactical map | 10x8 grid; attacker starts left, defender right; layout depends on the region [T][N]. | C | Abstract 6-round stance duel. | MISSING (biggest gap; also biggest build) |
 | Four regular units | Troops split evenly into **1 cavalry, 2 infantry, 1 archer**; remainder to cavalry [T][H][N]. | C | One troop number per side. | MISSING (design.md #4) |
 | Movement and range | Cavalry move 3, others 2. Melee hits adjacent; archers hit exactly 2 squares away in a line, over obstacles, and take no counter-damage [T][H]. | C | n/a | MISSING |

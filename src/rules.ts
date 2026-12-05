@@ -414,9 +414,12 @@ function concede(s: GameState, b: BattleState, line: string): void {
   checkVictory(s);
 }
 
+/** Share of a garrison that gets away when it falls back; the rest are stragglers. */
+export const FALL_BACK_SHARE = 0.9;
+
 /** Men a fall back from `from` would bring to `to`: nine tenths of the garrison, up to the 250 cap. */
 export function fallBackGain(s: GameState, from: string, to: string): number {
-  return Math.min(Math.floor(s.provinces[from].troops * 0.9), MAX_TROOPS - s.provinces[to].troops);
+  return Math.min(Math.floor(s.provinces[from].troops * FALL_BACK_SHARE), MAX_TROOPS - s.provinces[to].troops);
 }
 
 const unfought = (s: GameState, b: BattleState) => b === s.pendingDefense && b.round === 0 && !b.over;
