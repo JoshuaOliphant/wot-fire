@@ -70,6 +70,7 @@ export interface GameState {
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';
+export type Side = 'attacker' | 'defender';
 
 export interface ArmySide {
   owner: Owner;
@@ -84,6 +85,8 @@ export interface BattleState {
   defender: ArmySide;
   from: string;
   to: string;
+  /** Troops the attacker marched with, before any losses. */
+  sent: number;
   round: number;
   maxRounds: number;
   over: boolean;

@@ -49,7 +49,8 @@ export interface TurnEvent {
 }
 
 /** How an attack went, for the feed: "Elayne leads 40 from Baerlon against Caralain, and takes it!" */
-export function attackText(s: GameState, b: BattleState, sent: number): string {
+export function attackText(s: GameState, b: BattleState): string {
+  const sent = b.sent;
   const hero = b.attacker.heroId ? s.heroes[b.attacker.heroId] : null;
   const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${b.attacker.owner === 'shadow' ? 'Trollocs' : 'soldiers'}`;
   const from = s.provinces[b.from].name;
@@ -100,11 +101,11 @@ export function aiProvinceTurn(s: GameState, id: string, opts: { holdPlayerDefen
     if (isBattle(res)) {
       if (opts.holdPlayerDefense && target.owner === s.player) {
         s.pendingDefense = res;
-        return ev('attack', attackText(s, res, sent), { target: target.id, battle: res, pending: true });
+        return ev('attack', attackText(s, res), { target: target.id, battle: res, pending: true });
       }
       autoBattle(s, res);
       resolveBattle(s, res);
-      return ev('attack', attackText(s, res, sent), { target: target.id, battle: res });
+      return ev('attack', attackText(s, res), { target: target.id, battle: res });
     }
   }
 

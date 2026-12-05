@@ -1,5 +1,5 @@
 import { ADJ, TAVEREN, TOWER_RECRUITS } from './data';
-import type { ArmySide, BattleState, FactionId, GameState, Hero, Owner, Province, Season, Stance } from './types';
+import type { ArmySide, BattleState, FactionId, GameState, Hero, Owner, Province, Season, Side, Stance } from './types';
 import { SEASONS } from './types';
 
 // ---------- randomness (seeded, stored in state so games replay deterministically) ----------
@@ -212,6 +212,7 @@ export function startMarch(s: GameState, from: string, to: string, troops: numbe
     defender: { owner: b.owner, troops: b.troops, heroId: defHero?.id ?? null, defense: b.defense, weaveUsed: false },
     from,
     to,
+    sent: troops,
     round: 0,
     maxRounds: 6,
     over: false,
@@ -299,7 +300,7 @@ export function battleRound(s: GameState, b: BattleState, atkStance: Stance, def
 }
 
 /** Simple battle brain for AI-controlled sides (and for the player's auto-defense). */
-export function aiStance(s: GameState, b: BattleState, side: 'attacker' | 'defender'): Stance {
+export function aiStance(s: GameState, b: BattleState, side: Side): Stance {
   const me = b[side];
   const them = side === 'attacker' ? b.defender : b.attacker;
   if (canWeave(s, me, them)) return 'weave';
@@ -314,7 +315,7 @@ export function autoBattle(s: GameState, b: BattleState): BattleState {
 }
 
 /** One round with the player commanding `side`; the AI picks the other side's stance. */
-export function playRound(s: GameState, b: BattleState, side: 'attacker' | 'defender', stance: Stance): void {
+export function playRound(s: GameState, b: BattleState, side: Side, stance: Stance): void {
   const atk = side === 'attacker' ? stance : aiStance(s, b, 'attacker');
   const def = side === 'defender' ? stance : aiStance(s, b, 'defender');
   battleRound(s, b, atk, def);

@@ -8,11 +8,15 @@ const res = await build({
   stdin: {
     contents: `
       import { newGame } from './src/data';
-      import { aiTakeTurn, endSeason } from './src/ai';
+      import { aiProvinceTurn, finishSeason, nextActor } from './src/ai';
       export function run(seed, player) {
         const s = newGame(player, seed);
         let i = 0;
-        for (; i < 120 && !s.winner; i++) { aiTakeTurn(s, player); endSeason(s); }
+        // the AI plays every province, the player's too, in the season's shuffled turn order
+        for (; i < 120 && !s.winner; i++) {
+          for (let id = nextActor(s); id && !s.winner; id = nextActor(s)) aiProvinceTurn(s, id);
+          finishSeason(s);
+        }
         const alive = Object.values(s.factions).filter((f) => f.alive).map((f) => f.id);
         return { seed, winner: s.winner ?? '-', seasons: i, alive: alive.join(',') };
       }`,

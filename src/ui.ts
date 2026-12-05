@@ -30,7 +30,7 @@ import {
   type ActionResult,
 } from './rules';
 import { isMuted, play, toggleMute } from './sfx';
-import type { BattleState, FactionId, GameState, Hero, Owner, Province, Stance } from './types';
+import type { BattleState, FactionId, GameState, Hero, Owner, Province, Side, Stance } from './types';
 
 const SAVE_KEY = 'westlands-aflame-save-v1';
 const W = 1000;
@@ -319,7 +319,7 @@ function armySide(state: GameState, a: BattleState['attacker'], label: string, l
   </div>`;
 }
 
-const playerSideOf = (state: GameState, b: BattleState) => (b.attacker.owner === state.player ? 'attacker' : 'defender');
+const playerSideOf = (state: GameState, b: BattleState): Side => (b.attacker.owner === state.player ? 'attacker' : 'defender');
 
 /** Whether the player came out of a finished battle on top. */
 const playerWon = (state: GameState, b: BattleState) => (b.result === 'attacker') === (playerSideOf(state, b) === 'attacker');
@@ -422,8 +422,12 @@ function run() {
   const st = s;
   if (st.pendingDefense) {
     // an attack on the player is waiting (also after a reload): nothing moves until it is answered
-    selected = centerOn = st.pendingDefense.to;
-    defenseModal(st, st.pendingDefense);
+    const b = st.pendingDefense;
+    selected = centerOn = b.to;
+    if (b.round > 0) {
+      battle = b; // a defense the player was already fighting resumes where it stood
+      battleModal(st, b);
+    } else defenseModal(st, b);
     play('march');
     return render();
   }
@@ -470,6 +474,17 @@ function run() {
   save();
   render();
   const delay = fast ? 220 : hitsMe ? 2200 : ev.kind === 'attack' ? 1300 : ev.kind === 'rest' ? 450 : 750;
+  timer = setTimeout(run, delay);
+}
+
+/** A defense was applied to the map: show how it went and hand control back to the turn order. */
+function afterDefense(st: GameState, b: BattleState, delay: number) {
+  // rebuilt rather than patched, since a reload clears the feed while the attack waits
+  feed = { province: b.from, owner: b.attacker.owner, kind: 'attack', text: attackText(st, b), target: b.to, battle: b };
+  selected = centerOn = b.to;
+  modal = '';
+  if (st.winner) reportModal(st, [], 0);
+  actor = null;
   timer = setTimeout(run, delay);
 }
 
@@ -667,11 +682,13 @@ function onClick(e: MouseEvent) {
     case 'battle-done': {
       const defending = !!battle && playerSideOf(st, battle) === 'defender';
       if (battle && defending) {
-        const sent = st.pendingDefense?.attacker.troops ?? battle.attacker.troops;
         finishDefense(st, battle);
-        feed = feed && { ...feed, text: attackText(st, battle, sent) };
+        afterDefense(st, battle, 500);
         battle = null;
-      } else if (battle) {
+        play('confirm');
+        break;
+      }
+      if (battle) {
         resolveBattle(st, battle);
         if (battle.result === 'attacker') selected = battle.to;
         battle = null;
@@ -679,31 +696,23 @@ function onClick(e: MouseEvent) {
       modal = '';
       if (st.winner) reportModal(st, [], 0);
       play('confirm');
-      if (defending) {
-        actor = null;
-        timer = setTimeout(run, 500);
-      } else playerDone();
+      playerDone();
       break;
     }
     case 'fight':
       if (!st.pendingDefense) break;
-      // fight on a copy: the saved pending defense stays unfought until the battle is applied
-      battle = structuredClone(st.pendingDefense);
+      // fought on the saved pending defense itself, so a reload resumes the battle instead of replaying it
+      battle = st.pendingDefense;
       battleModal(st, battle);
       play('march');
       break;
     case 'captains': {
       const pending = st.pendingDefense;
       if (!pending) break;
-      const sent = pending.attacker.troops;
       const b = defendWithCaptains(st)!;
-      feed = feed && { ...feed, text: attackText(st, b, sent) };
       toast = playerWon(st, b) ? `${st.provinces[b.to].name} holds.` : `${st.provinces[b.to].name} falls.`;
       play(playerWon(st, b) ? 'victory' : 'defeat');
-      modal = '';
-      if (st.winner) reportModal(st, [], 0);
-      actor = null;
-      timer = setTimeout(run, 900);
+      afterDefense(st, b, 900);
       break;
     }
     case 'close': {
@@ -727,7 +736,8 @@ function onClick(e: MouseEvent) {
     default:
       return;
   }
-  if (!battle) save(); // never persist a half-fought battle
+  // never persist a half-fought attack of the player's; a defense is saved round by round
+  if (!battle || battle === st.pendingDefense) save();
   render();
 }
 

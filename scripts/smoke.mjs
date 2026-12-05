@@ -16,9 +16,16 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.addInitScript(() => localStorage.setItem('westlands-aflame-fast', '1'));
 await page.goto('file://' + resolve('dist/index.html'));
-await page.click('[data-act=start][data-f=andor]');
-await page.waitForSelector('.feed.mine', { timeout: 60000 });
-await browser.close();
+let timedOut = null;
+try {
+  await page.click('[data-act=start][data-f=andor]');
+  await page.waitForSelector('.feed.mine', { timeout: 60000 });
+} catch (e) {
+  timedOut = e;
+} finally {
+  await browser.close();
+}
+if (timedOut) errors.unshift(timedOut.message);
 if (errors.length) {
   console.error('page errors:\n' + errors.join('\n'));
   process.exit(1);

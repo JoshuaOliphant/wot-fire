@@ -135,7 +135,11 @@ describe('defense', () => {
   it('when the player defends, their stance is the defender\'s', () => {
     const s = underAttack();
     aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
-    const b = structuredClone(s.pendingDefense!);
+    const b = s.pendingDefense!;
+    playRound(s, b, 'defender', 'hold');
+    const midFight = JSON.parse(JSON.stringify(s)); // a reload mid-battle resumes it, it does not replay it
+    expect(midFight.pendingDefense.round).toBe(1);
+    expect(midFight.pendingDefense.lines).toEqual(b.lines);
     playRound(s, b, 'defender', 'retreat');
     expect(b.over).toBe(true);
     expect(b.result).toBe('attacker'); // the defender abandoned the field
