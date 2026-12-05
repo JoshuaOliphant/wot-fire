@@ -34,6 +34,9 @@ import {
   recruit,
   resolveBattle,
   startMarch,
+  strength,
+  swayChance,
+  swayLord,
   yieldProvince,
 } from '../src/rules';
 
@@ -603,6 +606,47 @@ describe('diplomacy and the Pattern', () => {
     expect(r.ok).toBe(true);
     expect(s.heroes.moiraine.owner).toBe('cairhien');
     expect(petitionTower(newGame('amadicia', 2), 'amadicia').ok).toBe(false);
+  });
+
+  it('envoys can sway an enemy lord: the capital acts, the gold is spent, the lord rides to the capital', () => {
+    for (const joins of [true, false]) {
+      const s = newGame('andor', 2);
+      const chance = swayChance(s, 'andor', 'barthanes');
+      s.rngState = 1;
+      while ((rand({ ...s }) < chance) !== joins) s.rngState += 1;
+      const gold = s.factions.andor.gold;
+      const r = swayLord(s, 'andor', 'barthanes');
+      expect(r).toEqual({ ok: true, joined: joins });
+      expect(s.factions.andor.gold).toBe(gold - 50);
+      expect(s.provinces.caemlyn.acted).toBe(true);
+      expect(s.heroes.barthanes).toMatchObject(joins ? { owner: 'andor', location: 'caemlyn' } : { owner: 'cairhien', location: 'eianrod' });
+      expect(s.provinces.eianrod.owner).toBe('cairhien'); // the lord comes alone
+      expect(s.log.at(-1)).toMatch(joins ? /rides to Caemlyn/ : /turns away/);
+      expect(swayLord(s, 'andor', 'gregorin').ok).toBe(false); // the capital has acted
+    }
+  });
+
+  it('a lord is easier to sway for a stronger nation and harder for a great warrior', () => {
+    const s = newGame('andor', 2);
+    expect(swayChance(s, 'andor', 'sunamon')).toBeGreaterThan(swayChance(s, 'andor', 'rodrivar')); // both of Tear: war 5 vs 7
+    const before = swayChance(s, 'andor', 'barthanes');
+    s.provinces.caemlyn.troops += strength(s, 'cairhien');
+    expect(swayChance(s, 'andor', 'barthanes')).toBeGreaterThan(before);
+  });
+
+  it('Shadow lords, ta\'veren, captives and your own lords cannot be swayed', () => {
+    const s = newGame('cairhien', 2);
+    for (let i = 0; i < 4; i++) advanceSeason(s); // Perrin appears for Andor
+    expect(s.heroes.perrin.owner).toBe('andor');
+    expect(swayChance(s, 'cairhien', 'perrin')).toBe(0);
+    expect(swayChance(s, 'cairhien', 'fade')).toBe(0);
+    expect(swayChance(s, 'cairhien', 'galldrian')).toBe(0);
+    handleBeatenLords(s, 'lugard', 'andor', null);
+    expect(swayChance(s, 'cairhien', 'gregorin')).toBe(0);
+    expect(swayLord(s, 'cairhien', 'fade').ok).toBe(false);
+    expect(s.provinces.cairhien.acted).toBe(false);
+    s.factions.cairhien.gold = 10;
+    expect(swayLord(s, 'cairhien', 'morgase')).toEqual({ ok: false, reason: 'Not enough gold.' });
   });
 
   it("ta'veren appear in the Two Rivers each spring", () => {

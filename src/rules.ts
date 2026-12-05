@@ -32,7 +32,7 @@ export function isResting(s: GameState, h: Hero): boolean {
 /** A channeler (power 5+) who is not resting: can Weave in a battle this season. */
 export const canChannel = (s: GameState, h: Hero) => h.power >= 5 && !isResting(s, h);
 
-export const COSTS = { recruit: 30, develop: 40, fortify: 50, feast: 20, petition: 100 } as const;
+export const COSTS = { recruit: 30, develop: 40, fortify: 50, feast: 20, petition: 100, sway: 50 } as const;
 export const RECRUIT_AMOUNT = 25;
 export const MAX_TROOPS = 250;
 
@@ -193,6 +193,39 @@ export function proposeTruce(s: GameState, who: FactionId, target: FactionId, gi
     log(s, `${s.factions[target].name} turns away the envoy of ${s.factions[who].name}.`);
   }
   return { ok: true, accepted };
+}
+
+/**
+ * Chance an envoy from `who` wins over an enemy lord: higher when `who` outnumbers the lord's
+ * nation, lower for a great warrior. 0 for lords who cannot be swayed: the Shadow's, ta'veren,
+ * captives, lords not on the map, and `who`'s own.
+ */
+export function swayChance(s: GameState, who: FactionId, heroId: string): number {
+  const h = s.heroes[heroId];
+  const nation = homeNation(s, h);
+  if (!nation || nation === who || nation === 'shadow' || !h.location || h.captiveOf || h.traits.includes('taveren')) return 0;
+  const edge = Math.max(-1, Math.min(1, Math.log2(Math.max(1, strength(s, who)) / Math.max(1, strength(s, nation)))));
+  return Math.max(0.05, Math.min(0.6, 0.35 + 0.15 * edge - 0.03 * h.war));
+}
+
+/** SWAY: envoys from the capital offer an enemy lord gold and favor; they come alone to the capital. */
+export function swayLord(s: GameState, who: FactionId, heroId: string): ActionResult & { joined?: boolean } {
+  const cap = s.factions[who].capital;
+  if (!canAct(s, cap, who)) return fail('Your capital has already acted this season.');
+  const chance = swayChance(s, who, heroId);
+  if (!chance) return fail('That lord cannot be swayed.');
+  if (!spend(s, who, COSTS.sway)) return fail('Not enough gold.');
+  s.provinces[cap].acted = true;
+  const h = s.heroes[heroId];
+  const was = ownerName(s, h.owner);
+  if (rand(s) >= chance) {
+    log(s, `${h.name} of ${was} turns away the envoys of ${ownerName(s, who)}.`);
+    return { ok: true, joined: false };
+  }
+  h.owner = who;
+  h.location = cap;
+  log(s, `${h.name} leaves ${was} and rides to ${s.provinces[cap].name} to serve ${ownerName(s, who)}.`);
+  return { ok: true, joined: true };
 }
 
 export function petitionTower(s: GameState, who: FactionId): ActionResult & { heroId?: string } {

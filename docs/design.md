@@ -61,7 +61,7 @@ AI-vs-AI over 12 seeds: every nation and the Shadow won at least once; games end
 ## Next, in rough order
 
 1. ~~Let the player choose stances when the AI attacks them~~ (done in #4 and #5: FIGHT, LET CAPTAINS DECIDE, FALL BACK or YIELD).
-2. Lord loyalty and defection, plus capturing and recruiting enemy lords on purpose.
+2. ~~Lord loyalty and defection, plus capturing and recruiting enemy lords on purpose~~ (captives, ransom and envoys swaying lords done in #7, #8, #9; a governor bringing their land waits on lords who govern).
 3. Separate food from gold, so winter and sieges bite.
 4. Unit types (Trollocs, cavalry, archers, Aiel) with a simple rock-paper-scissors.
 5. More of the map: the Borderlands, Arad Doman, Tarabon, Altara, and the Aiel coming over the Spine.

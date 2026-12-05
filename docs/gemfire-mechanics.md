@@ -81,7 +81,7 @@ Gemfire groups 16 commands into four menus of four [N]. Grouped below by intent.
 | Command | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
 | Ally | Non-aggression pact, Home only, one ally at a time; success tracks relative strength/Fame; AI breaks pacts at will; the tyrant family never allies [T][N]. | C | Truce: capital only, one year, optional gold gift, strength ratio check; the Shadow never parleys. | DONE (ours expires instead of being broken; consider AI betrayal) |
-| Defection | Persuade an enemy vassal to switch sides. If they govern a province, the province, gold and troops come too. Depends mostly on the target's stats plus your Fame; heirs are hardest [T][N]. | C | None. | MISSING (high value, already #2 in design.md) |
+| Defection | Persuade an enemy vassal to switch sides. If they govern a province, the province, gold and troops come too. Depends mostly on the target's stats plus your Fame; heirs are hardest [T][N]. | C | ENVOYS can SWAY any enemy lord at the capital's order for 50 gold. Chance 35% shifted by relative strength (our Fame stand-in) and down 3% per war point, 5 to 60%. The lord comes alone; governors don't bring land yet (that needs lords who govern, item 3). Ta'veren and Shadow lords can't be swayed. | PARTIAL (#9) |
 | Surrender demand | Ask a whole family to submit; almost only works at the very end [T][N]. | C | None. | MISSING (low priority, nice endgame time-saver) |
 | Sabotage | Hit a neighbor: lose 1/5 of troops, loyalty or protection. Success mainly depends on the target lord's **low** Domestic [T]. [N] says it also damages the target's reputation. | C | None. | MISSING |
 | Plunder | Steal 1/5 of a neighbor's gold **and** food; repeatable once it works [T][N]. | C | None. | MISSING |
@@ -217,7 +217,7 @@ These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
 1. ~~Player chooses to **Fight / Retreat / Surrender** when attacked~~ (done: #4, #5).
 2. ~~**Champion cooldown** across battles~~ (done: #6).
-3. **Captives: Ransom / Recruit / Release / Exile** (captives and ransom done: #7, #8) plus **Defection** from the capital (design.md #2).
+3. **Captives: Ransom / Recruit / Release / Exile** (captives and ransom done: #7, #8) plus **Defection** from the capital (design.md #2; lord-only sway done: #9).
 4. **Lord governing stat** + **Change Lord**; Develop and Feast scale with it.
 5. **Food** as a second resource with a harvest, a market, and army rations (design.md #3).
 6. **Events**: seasonal regional disasters, plague, small windfalls; good-event odds rise with development.

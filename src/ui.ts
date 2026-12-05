@@ -43,6 +43,8 @@ import {
   seasonLabel,
   startMarch,
   strength,
+  swayChance,
+  swayLord,
   truceLeft,
   yieldProvince,
   type ActionResult,
@@ -260,7 +262,7 @@ function actionButtons(state: GameState, p: Province): string {
     ${btn('develop', 'DEVELOP', COSTS.develop, '+1 income')}
     ${btn('fortify', 'FORTIFY', COSTS.fortify, '+1 wall')}
     ${btn('feast', 'FEAST', COSTS.feast, '+20 loyalty')}
-    ${isCap ? btn('diplomacy', 'ENVOYS', 0, 'truce, Tower') : ''}
+    ${isCap ? btn('diplomacy', 'ENVOYS', 0, 'truce, sway, Tower') : ''}
     ${btn('pass', 'PASS', 0, 'do nothing')}
   </div>
   <p class="fine-print">Numbers next to the coin are the gold cost.</p>`;
@@ -334,9 +336,30 @@ function diplomacyModal(state: GameState) {
         <td>${f === 'shadow' || t ? '' : `<button data-act="truce" data-f="${f}" data-gift="0">ASK</button><button data-act="truce" data-f="${f}" data-gift="60">+60G</button>`}</td></tr>`;
       })
       .join('')}</table>
+    ${swaySection(state)}
     <h3>THE WHITE TOWER</h3>
     <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or a Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeft} left.</p>
     <div class="row"><button data-act="close">BACK</button><button class="primary" data-act="tower" ${towerLeft ? '' : 'disabled'}>PETITION</button></div></div>`;
+}
+
+/** Enemy lords the player's envoys could win over, with the chance for each. */
+function swaySection(state: GameState): string {
+  const gold = state.factions[state.player].gold;
+  const rows = Object.values(state.heroes)
+    .map((h) => ({ h, chance: swayChance(state, state.player, h.id) }))
+    .filter(({ chance }) => chance > 0)
+    .sort((a, b) => b.chance - a.chance);
+  if (!rows.length) return '';
+  return `<h3>SWAY A LORD</h3>
+    <p class="muted">For ${COSTS.sway} gold, envoys may win a lord to your court. They come alone; their land stays where it is.</p>
+    <table class="dip">${rows
+      .map(
+        ({ h, chance }) => `<tr><td><img class="portrait sm" src="${portrait(h)}" alt=""></td>
+        <td>${esc(h.name)}<div class="muted">${crest(h.owner)}${ownerName(state, h.owner)} · WAR ${h.war}</div></td>
+        <td>${Math.round(chance * 100)}%</td>
+        <td><button data-act="sway" data-id="${h.id}" ${gold < COSTS.sway ? 'disabled' : ''}>SWAY</button></td></tr>`,
+      )
+      .join('')}</table>`;
 }
 
 function army(owner: Owner, troops: number, facingLeft: boolean): string {
@@ -739,6 +762,15 @@ function onClick(e: MouseEvent) {
       const r = proposeTruce(st, st.player, actEl!.dataset.f as FactionId, Number(actEl!.dataset.gift));
       flash(r);
       if (r.ok) toast = r.accepted ? `${st.factions[actEl!.dataset.f as FactionId].name} accepts a truce.` : 'Your envoy is turned away.';
+      modal = '';
+      if (r.ok) playerDone();
+      break;
+    }
+    case 'sway': {
+      const id = actEl!.dataset.id!;
+      const r = swayLord(st, st.player, id);
+      flash(r);
+      if (r.ok) toast = r.joined ? `${st.heroes[id].name} rides to your court.` : `${st.heroes[id].name} refuses your envoys.`;
       modal = '';
       if (r.ok) playerDone();
       break;
