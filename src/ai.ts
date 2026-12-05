@@ -44,10 +44,26 @@ export interface TurnEvent {
   text: string;
   target?: string;
   battle?: BattleState;
+  /** The battle was declared against the player and waits in `GameState.pendingDefense`. */
+  pending?: boolean;
 }
 
-/** One AI-held province takes its turn. */
-export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
+/** How an attack went, for the feed: "Elayne leads 40 from Baerlon against Caralain, and takes it!" */
+export function attackText(s: GameState, b: BattleState, sent: number): string {
+  const hero = b.attacker.heroId ? s.heroes[b.attacker.heroId] : null;
+  const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${b.attacker.owner === 'shadow' ? 'Trollocs' : 'soldiers'}`;
+  const from = s.provinces[b.from].name;
+  const to = s.provinces[b.to].name;
+  if (!b.over) return `${lead} from ${from} against ${to}!`;
+  const outcome = b.result === 'attacker' ? `and takes it!` : b.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
+  return `${lead} from ${from} against ${to}, ${outcome}`;
+}
+
+/**
+ * One AI-held province takes its turn. With `holdPlayerDefense`, a march on the player's
+ * province is declared but not fought: it waits in `s.pendingDefense` for the player's answer.
+ */
+export function aiProvinceTurn(s: GameState, id: string, opts: { holdPlayerDefense?: boolean } = {}): TurnEvent {
   const p = s.provinces[id];
   const who = p.owner as FactionId;
   const ev = (kind: TurnEvent['kind'], text: string, extra: Partial<TurnEvent> = {}): TurnEvent => ({ province: id, owner: who, kind, text, ...extra });
@@ -82,11 +98,13 @@ export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
     const sent = Math.floor(p.troops * 0.8);
     const res = startMarch(s, id, target.id, sent, hero?.id ?? null);
     if (isBattle(res)) {
+      if (opts.holdPlayerDefense && target.owner === s.player) {
+        s.pendingDefense = res;
+        return ev('attack', attackText(s, res, sent), { target: target.id, battle: res, pending: true });
+      }
       autoBattle(s, res);
       resolveBattle(s, res);
-      const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${who === 'shadow' ? 'Trollocs' : 'soldiers'}`;
-      const outcome = res.result === 'attacker' ? `and takes it!` : res.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
-      return ev('attack', `${lead} from ${p.name} against ${target.name}, ${outcome}`, { target: target.id, battle: res });
+      return ev('attack', attackText(s, res, sent), { target: target.id, battle: res });
     }
   }
 

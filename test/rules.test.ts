@@ -6,7 +6,10 @@ import {
   autoBattle,
   battleRound,
   canWeave,
+  defendWithCaptains,
+  finishDefense,
   isBattle,
+  playRound,
   petitionTower,
   proposeTruce,
   recruit,
@@ -80,6 +83,65 @@ describe('battle', () => {
     if (!isBattle(b2)) throw new Error('expected battle');
     expect(b2.defender.heroId).toBe('asunawa');
     expect(canWeave(s2, b2.attacker, b2.defender)).toBe(false);
+  });
+});
+
+describe('defense', () => {
+  /** Cairhien, overwhelming, borders the player's nearly empty Caemlyn after the grace seasons. */
+  function underAttack(seed = 11) {
+    const s = newGame('andor', seed);
+    s.seasonIndex = 2;
+    s.provinces.cairhien.troops = 250;
+    s.provinces.caemlyn.troops = 5;
+    return s;
+  }
+
+  it('an AI march on the player waits for an answer, and survives a reload', () => {
+    const s = underAttack();
+    const ev = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
+    expect(ev.pending).toBe(true);
+    expect(ev.target).toBe('caemlyn');
+    const b = s.pendingDefense!;
+    expect(b).toBe(ev.battle);
+    expect(b.round).toBe(0);
+    expect(b.attacker.owner).toBe('cairhien');
+    expect(b.defender).toMatchObject({ owner: 'andor', troops: 5, heroId: 'morgase', defense: 2 });
+    expect(s.provinces.caemlyn.owner).toBe('andor');
+    expect(s.provinces.cairhien.troops + b.attacker.troops).toBe(250);
+
+    const reloaded = JSON.parse(JSON.stringify(s));
+    expect(reloaded.pendingDefense).toEqual(b);
+    expect(reloaded.provinces.cairhien.troops + reloaded.pendingDefense.attacker.troops).toBe(250);
+    expect(reloaded.provinces.caemlyn.troops).toBe(5);
+  });
+
+  it('without the hold, an AI march on the player resolves on the spot', () => {
+    const s = underAttack();
+    const ev = aiProvinceTurn(s, 'cairhien');
+    expect(ev.pending).toBeUndefined();
+    expect(s.pendingDefense).toBeUndefined();
+    expect(ev.battle!.over).toBe(true);
+  });
+
+  it('letting the captains decide fights it out and applies it', () => {
+    const s = underAttack();
+    aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
+    const b = defendWithCaptains(s)!;
+    expect(b.over).toBe(true);
+    expect(s.pendingDefense).toBeUndefined();
+    expect(s.provinces.caemlyn.owner).toBe('cairhien');
+  });
+
+  it('when the player defends, their stance is the defender\'s', () => {
+    const s = underAttack();
+    aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
+    const b = structuredClone(s.pendingDefense!);
+    playRound(s, b, 'defender', 'retreat');
+    expect(b.over).toBe(true);
+    expect(b.result).toBe('attacker'); // the defender abandoned the field
+    finishDefense(s, b);
+    expect(s.pendingDefense).toBeUndefined();
+    expect(s.provinces.caemlyn.owner).toBe('cairhien');
   });
 });
 

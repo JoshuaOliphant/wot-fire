@@ -65,6 +65,8 @@ export interface GameState {
   taverenRevealed: number;
   /** Provinces still to act this season, in shuffled order. */
   turnQueue?: string[];
+  /** An AI army declared against the player and waiting for the player's answer; no round fought yet. */
+  pendingDefense?: BattleState;
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';

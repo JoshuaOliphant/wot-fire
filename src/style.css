@@ -170,6 +170,7 @@ aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-
 @keyframes shake { 33% { transform: translateX(-3px); } 66% { transform: translateX(3px); } }
 @keyframes weave { 0%, 50% { background: #f8f8ff; } 25%, 75% { background: #a0e0ff; } }
 .stances { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 
 /* ---------- title screen ---------- */
 .start { max-width: 940px; margin: 0 auto; padding: 32px 16px; text-align: center; }
@@ -214,7 +215,7 @@ aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-
   .actions { grid-template-columns: repeat(3, 1fr); }
   .opt { padding-left: 10px; text-align: center; }
   .opt::before { display: none; }
-  .actions button, .stances button, .dip button, .row button { min-height: 44px; }
+  .actions button, .stances button, .choices button, .dip button, .row button { min-height: 44px; }
   .stances { grid-template-columns: 1fr 1fr; }
   .portrait { width: 48px; height: 48px; }
   .toast { bottom: calc(46dvh + 12px); }

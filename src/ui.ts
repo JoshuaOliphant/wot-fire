@@ -1,15 +1,15 @@
-import { aiProvinceTurn, finishSeason, nextActor, type TurnEvent } from './ai';
+import { aiProvinceTurn, attackText, finishSeason, nextActor, type TurnEvent } from './ai';
 import { FACTIONS, newGame } from './data';
 import { RAMPS, RW, SCALE, buildGrid, paintMap, portrait, soldier, type MapGrid } from './pixel';
 import {
   COSTS,
-  aiStance,
-  battleRound,
   canAct,
   canWeave,
   dateLabel,
+  defendWithCaptains,
   develop,
   feast,
+  finishDefense,
   fortify,
   heroesAt,
   isBattle,
@@ -17,6 +17,7 @@ import {
   neighbors,
   ownerName,
   petitionTower,
+  playRound,
   playerLost,
   proposeTruce,
   provincesOf,
@@ -309,36 +310,55 @@ function army(owner: Owner, troops: number, facingLeft: boolean): string {
   return Array.from({ length: n }, () => `<img src="${src}" alt="">`).join('');
 }
 
+function armySide(state: GameState, a: BattleState['attacker'], label: string, left: boolean): string {
+  const h = a.heroId ? state.heroes[a.heroId] : null;
+  return `<div class="side">
+    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div></div></div>
+    <div class="big">${a.troops}</div>
+    <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
+  </div>`;
+}
+
+const playerSideOf = (state: GameState, b: BattleState) => (b.attacker.owner === state.player ? 'attacker' : 'defender');
+
+/** Whether the player came out of a finished battle on top. */
+const playerWon = (state: GameState, b: BattleState) => (b.result === 'attacker') === (playerSideOf(state, b) === 'attacker');
+
+function battleResultText(state: GameState, b: BattleState): string {
+  const name = esc(state.provinces[b.to].name.toUpperCase());
+  if (playerSideOf(state, b) === 'attacker') {
+    return b.result === 'attacker' ? `VICTORY! ${name} IS YOURS.` : b.result === 'retreat' ? 'YOU FALL BACK TO REGROUP.' : 'THE ATTACK IS BROKEN.';
+  }
+  return b.result === 'attacker' ? `DEFEAT. ${name} IS LOST.` : b.result === 'retreat' ? `THE ENEMY FALLS BACK. ${name} HOLDS.` : `VICTORY! ${name} HOLDS.`;
+}
+
+/** An AI army is at the gates of one of the player's provinces: how to meet it. */
+function defenseModal(state: GameState, b: BattleState) {
+  const to = state.provinces[b.to];
+  const lords = heroesAt(state, to.id);
+  modal = `<div class="win modal battle" data-defense><h2>${esc(ownerName(state, b.attacker.owner).toUpperCase())} MARCHES ON ${esc(to.name.toUpperCase())}</h2>
+    <p class="muted">From ${esc(state.provinces[b.from].name)}. ${lords.length ? `Your lords here: ${lords.map((h) => esc(h.name)).join(', ')}.` : 'No lords defend it.'}</p>
+    <div class="field">${armySide(state, b.attacker, 'ATTACKER', false)}${armySide(state, b.defender, 'YOUR GARRISON', true)}</div>
+    <div class="choices">
+      <button class="opt" data-act="fight">FIGHT<small>command each round</small></button>
+      <button class="opt" data-act="captains">LET CAPTAINS DECIDE<small>fight it out for you</small></button>
+    </div></div>`;
+}
+
 function battleModal(state: GameState, b: BattleState) {
-  const side = (a: BattleState['attacker'], label: string, left: boolean) => {
-    const h = a.heroId ? state.heroes[a.heroId] : null;
-    return `<div class="side">
-      <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div></div></div>
-      <div class="big">${a.troops}</div>
-      <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
-    </div>`;
-  };
-  const playerSide = b.attacker.owner === state.player ? 'attacker' : 'defender';
+  const playerSide = playerSideOf(state, b);
   const me = b[playerSide];
   const them = playerSide === 'attacker' ? b.defender : b.attacker;
   const controls = b.over
-    ? `<p class="result">${
-        b.result === 'attacker'
-          ? b.attacker.owner === state.player
-            ? `VICTORY! ${esc(state.provinces[b.to].name.toUpperCase())} IS YOURS.`
-            : 'DEFEAT.'
-          : b.result === 'retreat'
-            ? 'YOU FALL BACK TO REGROUP.'
-            : 'THE ATTACK IS BROKEN.'
-      }</p><div class="row"><button class="primary" data-act="battle-done">CONTINUE</button></div>`
+    ? `<p class="result">${battleResultText(state, b)}</p><div class="row"><button class="primary" data-act="battle-done">CONTINUE</button></div>`
     : `<div class="stances">
         <button class="opt" data-act="stance" data-s="charge">CHARGE<small>hit hard</small></button>
         <button class="opt" data-act="stance" data-s="hold">HOLD<small>brace</small></button>
         <button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>
-        <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>go home</small></button></div>`;
+        <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>${playerSide === 'attacker' ? 'go home' : 'abandon it'}</small></button></div>`;
   modal = `<div class="win modal battle"><h2>BATTLE OF ${esc(state.provinces[b.to].name.toUpperCase())}</h2>
     <p class="muted">ROUND ${b.round}/${b.maxRounds}</p>
-    <div class="field ${battleFx}">${side(b.attacker, 'ATTACKER', false)}${side(b.defender, 'DEFENDER', true)}</div>
+    <div class="field ${battleFx}">${armySide(state, b.attacker, playerSide === 'attacker' ? 'YOU ATTACK' : 'ATTACKER', false)}${armySide(state, b.defender, playerSide === 'defender' ? 'YOU DEFEND' : 'DEFENDER', true)}</div>
     <ol class="blog">${b.lines
       .slice(-4)
       .map((l) => `<li>${esc(l)}</li>`)
@@ -400,6 +420,13 @@ function run() {
   clearTimeout(timer);
   if (!s || s.winner || playerLost(s) || battle || modal) return render();
   const st = s;
+  if (st.pendingDefense) {
+    // an attack on the player is waiting (also after a reload): nothing moves until it is answered
+    selected = centerOn = st.pendingDefense.to;
+    defenseModal(st, st.pendingDefense);
+    play('march');
+    return render();
+  }
   const id = nextActor(st);
   if (!id) {
     // the season is over: income, spawns, the Pattern, then a fresh shuffle
@@ -427,12 +454,18 @@ function run() {
     return render();
   }
   actor = id;
-  const ev = aiProvinceTurn(st, id);
+  const ev = aiProvinceTurn(st, id, { holdPlayerDefense: true });
   feed = ev;
   selected = id;
   centerOn = id;
   const hitsMe = ev.battle && (ev.battle.defender.owner === st.player);
   if (hitsMe) hitsThisSeason += 1;
+  if (ev.pending) {
+    save();
+    render();
+    timer = setTimeout(run, fast ? 300 : 1200); // let the feed show the march, then ask
+    return;
+  }
   if (ev.kind === 'attack') play(hitsMe ? 'march' : 'hit');
   save();
   render();
@@ -620,16 +653,25 @@ function onClick(e: MouseEvent) {
       const mine = actEl!.dataset.s as Stance;
       const usedBefore = battle.attacker.weaveUsed || battle.defender.weaveUsed;
       const lenBefore = battle.lines.length;
-      battleRound(st, battle, mine, aiStance(st, battle, 'defender'));
+      playRound(st, battle, playerSideOf(st, battle), mine);
       const wove = battle.lines.slice(lenBefore).some((l) => l.includes('weaves'));
       battleFx = wove ? 'fx-weave' : 'fx-hit';
       play(wove || (!usedBefore && battle.attacker.weaveUsed) ? 'weave' : 'hit');
-      if (battle.over) setTimeout(() => play(battle?.result === 'attacker' ? 'victory' : 'defeat'), 450);
+      if (battle.over) {
+        const won = playerWon(st, battle);
+        setTimeout(() => play(won ? 'victory' : 'defeat'), 450);
+      }
       battleModal(st, battle);
       break;
     }
-    case 'battle-done':
-      if (battle) {
+    case 'battle-done': {
+      const defending = !!battle && playerSideOf(st, battle) === 'defender';
+      if (battle && defending) {
+        const sent = st.pendingDefense?.attacker.troops ?? battle.attacker.troops;
+        finishDefense(st, battle);
+        feed = feed && { ...feed, text: attackText(st, battle, sent) };
+        battle = null;
+      } else if (battle) {
         resolveBattle(st, battle);
         if (battle.result === 'attacker') selected = battle.to;
         battle = null;
@@ -637,8 +679,33 @@ function onClick(e: MouseEvent) {
       modal = '';
       if (st.winner) reportModal(st, [], 0);
       play('confirm');
-      playerDone();
+      if (defending) {
+        actor = null;
+        timer = setTimeout(run, 500);
+      } else playerDone();
       break;
+    }
+    case 'fight':
+      if (!st.pendingDefense) break;
+      // fight on a copy: the saved pending defense stays unfought until the battle is applied
+      battle = structuredClone(st.pendingDefense);
+      battleModal(st, battle);
+      play('march');
+      break;
+    case 'captains': {
+      const pending = st.pendingDefense;
+      if (!pending) break;
+      const sent = pending.attacker.troops;
+      const b = defendWithCaptains(st)!;
+      feed = feed && { ...feed, text: attackText(st, b, sent) };
+      toast = playerWon(st, b) ? `${st.provinces[b.to].name} holds.` : `${st.provinces[b.to].name} falls.`;
+      play(playerWon(st, b) ? 'victory' : 'defeat');
+      modal = '';
+      if (st.winner) reportModal(st, [], 0);
+      actor = null;
+      timer = setTimeout(run, 900);
+      break;
+    }
     case 'close': {
       const wasReport = modal.includes('data-report');
       modal = '';
@@ -668,7 +735,7 @@ export function mount(el: HTMLElement) {
   root = el;
   root.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !battle) {
+    if (e.key === 'Escape' && !battle && !s?.pendingDefense) {
       if (modal.includes('data-report')) timer = setTimeout(run, 300);
       modal = '';
       marching = false;

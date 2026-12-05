@@ -313,6 +313,28 @@ export function autoBattle(s: GameState, b: BattleState): BattleState {
   return b;
 }
 
+/** One round with the player commanding `side`; the AI picks the other side's stance. */
+export function playRound(s: GameState, b: BattleState, side: 'attacker' | 'defender', stance: Stance): void {
+  const atk = side === 'attacker' ? stance : aiStance(s, b, 'attacker');
+  const def = side === 'defender' ? stance : aiStance(s, b, 'defender');
+  battleRound(s, b, atk, def);
+}
+
+/** Apply a battle fought from the pending defense and clear it. */
+export function finishDefense(s: GameState, b: BattleState): void {
+  delete s.pendingDefense;
+  resolveBattle(s, b);
+}
+
+/** LET CAPTAINS DECIDE: the AI fights both sides of the pending defense. */
+export function defendWithCaptains(s: GameState): BattleState | null {
+  const b = s.pendingDefense;
+  if (!b) return null;
+  autoBattle(s, b);
+  finishDefense(s, b);
+  return b;
+}
+
 /** Apply a finished battle to the map. */
 export function resolveBattle(s: GameState, b: BattleState): void {
   const from = s.provinces[b.from];
