@@ -17,6 +17,7 @@ import {
   fortify,
   heroesAt,
   isBattle,
+  isResting,
   isHostile,
   neighbors,
   ownerName,
@@ -28,6 +29,7 @@ import {
   recruit,
   resolveBattle,
   season,
+  seasonLabel,
   startMarch,
   strength,
   truceLeft,
@@ -108,13 +110,19 @@ function traitLabel(t: Hero['traits'][number]): string {
   return { taveren: "TA'VEREN", fear: 'FEAR', questioner: 'QUESTIONER', warder: 'WARDER', blademaster: 'BLADEMASTER' }[t];
 }
 
-function heroCard(h: Hero): string {
+/** "RESTING · WEAVES WINTER 998" for a channeler resting after a Weave, else ''. */
+function restLabel(state: GameState, h: Hero): string {
+  return isResting(state, h) ? `RESTING · WEAVES ${seasonLabel(h.restUntil!).toUpperCase()}` : '';
+}
+
+function heroCard(state: GameState, h: Hero): string {
+  const rest = restLabel(state, h);
   return `<li class="hero">
     <img class="portrait" src="${portrait(h)}" alt="">
     <div><b>${esc(h.name)}</b><div class="muted">${esc(h.title)}</div>
     <div class="hstats"><span>WAR ${h.war}</span>${h.power >= 5 ? `<span class="pw">POWER ${h.power}</span>` : ''}${h.traits
       .map((t) => `<span class="trait">${traitLabel(t)}</span>`)
-      .join('')}</div></div></li>`;
+      .join('')}${rest ? `<span class="rest">${rest}</span>` : ''}</div></div></li>`;
 }
 
 function flash(r: ActionResult | { ok: boolean; reason?: string }) {
@@ -142,7 +150,7 @@ function mapSvg(state: GameState): string {
       const heroes = heroesAt(state, p.id);
       const isCap = Object.values(state.factions).some((f) => f.alive && f.capital === p.id && f.id === p.owner);
       const pips = heroes
-        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${h.power >= 5 ? 'pip-ch' : 'pip'}"/>`)
+        .map((h, i) => `<rect x="${p.x + 20 + i * 9}" y="${p.y + 2}" width="7" height="7" class="${h.power >= 5 && !isResting(state, h) ? 'pip-ch' : 'pip'}"/>`)
         .join('');
       const ready = p.owner === state.player && !p.acted && !state.winner;
       const w = String(p.troops).length * 9 + 12;
@@ -205,7 +213,7 @@ function provincePanel(state: GameState): string {
       <div><dt>WALL</dt><dd>${'■'.repeat(p.defense)}${'□'.repeat(3 - p.defense)}</dd></div>
       <div><dt>LOYAL</dt><dd>${p.loyalty}</dd></div>
     </dl>
-    ${heroes.length ? `<ul class="heroes">${heroes.map(heroCard).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
+    ${heroes.length ? `<ul class="heroes">${heroes.map((h) => heroCard(state, h)).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
   </div>`;
 }
 
@@ -281,7 +289,7 @@ function marchModal(state: GameState, from: string, to: string) {
       ${heroes
         .map(
           (h, i) =>
-            `<label class="pickopt"><input type="radio" name="hero" value="${h.id}" ${i === 0 ? 'checked' : ''}><img class="portrait sm" src="${portrait(h)}" alt=""><span>${esc(h.name)}<small>WAR ${h.war}${h.power >= 5 ? ` · POWER ${h.power}` : ''}</small></span></label>`,
+            `<label class="pickopt"><input type="radio" name="hero" value="${h.id}" ${i === 0 ? 'checked' : ''}><img class="portrait sm" src="${portrait(h)}" alt=""><span>${esc(h.name)}<small>WAR ${h.war}${h.power >= 5 ? ` · POWER ${h.power}` : ''}${isResting(state, h) ? ` · ${restLabel(state, h)}` : ''}</small></span></label>`,
         )
         .join('')}
     </div>
@@ -318,7 +326,7 @@ function army(owner: Owner, troops: number, facingLeft: boolean): string {
 function armySide(state: GameState, a: BattleState['attacker'], label: string, left: boolean): string {
   const h = a.heroId ? state.heroes[a.heroId] : null;
   return `<div class="side">
-    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div></div></div>
+    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div>${h && isResting(state, h) ? '<div class="rest">RESTING</div>' : ''}</div></div>
     <div class="big">${a.troops}</div>
     <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
   </div>`;
@@ -368,12 +376,17 @@ function battleModal(state: GameState, b: BattleState) {
   const playerSide = playerSideOf(state, b);
   const me = b[playerSide];
   const them = playerSide === 'attacker' ? b.defender : b.attacker;
+  const myLord = me.heroId ? state.heroes[me.heroId] : null;
   const controls = b.over
     ? `<p class="result">${battleResultText(state, b)}</p><div class="row"><button class="primary" data-act="battle-done">CONTINUE</button></div>`
     : `<div class="stances">
         <button class="opt" data-act="stance" data-s="charge">CHARGE<small>hit hard</small></button>
         <button class="opt" data-act="stance" data-s="hold">HOLD<small>brace</small></button>
-        <button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>
+        ${
+          myLord && isResting(state, myLord)
+            ? `<button class="opt" disabled>RESTING<small>${seasonLabel(myLord.restUntil!)}</small></button>`
+            : `<button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>`
+        }
         <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>${playerSide === 'attacker' ? 'go home' : 'abandon it'}</small></button></div>`;
   modal = `<div class="win modal battle"><h2>BATTLE OF ${esc(state.provinces[b.to].name.toUpperCase())}</h2>
     <p class="muted">ROUND ${b.round}/${b.maxRounds}</p>

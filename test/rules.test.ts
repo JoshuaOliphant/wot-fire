@@ -12,6 +12,8 @@ import {
   fallBackTargets,
   finishDefense,
   isBattle,
+  isResting,
+  seasonNumber,
   playRound,
   petitionTower,
   proposeTruce,
@@ -87,6 +89,84 @@ describe('battle', () => {
     if (!isBattle(b2)) throw new Error('expected battle');
     expect(b2.defender.heroId).toBe('asunawa');
     expect(canWeave(s2, b2.attacker, b2.defender)).toBe(false);
+  });
+});
+
+describe('channelers rest', () => {
+  /** Elayne Weaves from Baerlon into Caralain in Summer 998, and the battle is decided. */
+  function wove(result: 'attacker' | 'defender' | 'retreat') {
+    const s = newGame('andor', 5);
+    s.seasonIndex = 1;
+    s.provinces.baerlon.troops = 60;
+    const b = startMarch(s, 'baerlon', 'caralain', 60, 'elayne');
+    if (!isBattle(b)) throw new Error('expected battle');
+    battleRound(s, b, 'weave', 'hold');
+    b.over = true;
+    b.result = result;
+    resolveBattle(s, b);
+    return s;
+  }
+  const seasonsUntilWeave = (s: ReturnType<typeof newGame>) => {
+    let n = 0;
+    while (isResting(s, s.heroes.elayne)) (advanceSeason(s), n++);
+    return n;
+  };
+
+  it.each([
+    ['won', 'attacker', 2, 'Winter'],
+    ['lost', 'defender', 3, 'Spring'],
+    ['retreated', 'retreat', 3, 'Spring'],
+  ] as const)('a channeler who %s Weaves again after %i seasons, from %s', (_, result, wait, from) => {
+    const s = wove(result);
+    expect(s.heroes.elayne.restUntil).toBe(seasonNumber(s) + wait);
+    expect(seasonsUntilWeave(s)).toBe(wait);
+    expect(['Spring', 'Summer', 'Autumn', 'Winter'][s.seasonIndex]).toBe(from);
+  });
+
+  it('a defending channeler whose attacker retreats has won, and rests one season', () => {
+    const s = newGame('andor', 5);
+    s.seasonIndex = 1;
+    const b = startMarch(s, 'haddon', 'illian', 20, 'rodrivar');
+    if (!isBattle(b)) throw new Error('expected battle');
+    expect(b.defender.heroId).toBe('brend');
+    battleRound(s, b, 'retreat', 'weave');
+    expect(b.result).toBe('retreat');
+    resolveBattle(s, b);
+    expect(s.heroes.brend.restUntil).toBe(seasonNumber(s) + 2);
+  });
+
+  it('a resting channeler leads troops but cannot Weave', () => {
+    const s = wove('attacker');
+    s.provinces.caralain.acted = false;
+    const b = startMarch(s, 'caralain', 'shienar', 20, 'elayne');
+    if (!isBattle(b)) throw new Error('expected battle');
+    expect(b.attacker.heroId).toBe('elayne');
+    expect(canWeave(s, b.attacker, b.defender)).toBe(false);
+  });
+
+  it('a save from before rest periods counts every lord as rested', () => {
+    const s = wove('attacker');
+    const old = JSON.parse(JSON.stringify(s));
+    for (const h of Object.values(old.heroes) as { restUntil?: number }[]) delete h.restUntil;
+    expect(Object.values(old.heroes).some((h) => isResting(old, h as never))).toBe(false);
+    endSeason(old); // the game carries on
+  });
+
+  it('the AI strikes a province while its channeler rests', () => {
+    // Haddon Mirk (Tear) eyes Illian, held by the channeler Lord Brend
+    const setup = () => {
+      const s = newGame('andor', 6);
+      s.seasonIndex = 2;
+      s.provinces.illian.troops = 40;
+      s.provinces.haddon.troops = 110;
+      s.provinces.maredo.troops = 250;
+      return s;
+    };
+    const fresh = setup();
+    expect(aiProvinceTurn(fresh, 'haddon').target).not.toBe('illian');
+    const resting = setup();
+    resting.heroes.brend.restUntil = seasonNumber(resting) + 1;
+    expect(aiProvinceTurn(resting, 'haddon').target).toBe('illian');
   });
 });
 

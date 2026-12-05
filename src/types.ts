@@ -22,6 +22,8 @@ export interface Hero {
   war: number; // 1..10, scales army damage
   power: number; // 0..10, 5+ can Weave in battle
   traits: Trait[];
+  /** First season number (see `seasonNumber`) the lord may Weave again; missing means rested. */
+  restUntil?: number;
 }
 
 export interface Province {

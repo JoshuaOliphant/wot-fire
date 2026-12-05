@@ -19,6 +19,15 @@ export function between(s: GameState, lo: number, hi: number): number {
 
 export const season = (s: GameState): Season => SEASONS[s.seasonIndex];
 export const dateLabel = (s: GameState) => `${season(s)}, ${s.year} NE`;
+/** Seasons counted from year 0, so rest periods compare across the turn of a year. */
+export const seasonNumber = (s: GameState) => s.year * 4 + s.seasonIndex;
+/** "Winter 998" for a season number. */
+export const seasonLabel = (n: number) => `${SEASONS[n % 4]} ${Math.floor(n / 4)}`;
+
+/** A channeler who Wove in a recent battle cannot Weave again until their rest is over. */
+export function isResting(s: GameState, h: Hero): boolean {
+  return (h.restUntil ?? 0) > seasonNumber(s);
+}
 
 export const COSTS = { recruit: 30, develop: 40, fortify: 50, feast: 20, petition: 100 } as const;
 export const RECRUIT_AMOUNT = 25;
@@ -232,7 +241,7 @@ function heroOf(s: GameState, side: ArmySide): Hero | null {
 export function canWeave(s: GameState, side: ArmySide, other: ArmySide): boolean {
   const h = heroOf(s, side);
   const o = heroOf(s, other);
-  return !!h && h.power >= 5 && !side.weaveUsed && !(o?.traits.includes('questioner'));
+  return !!h && h.power >= 5 && !side.weaveUsed && !isResting(s, h) && !(o?.traits.includes('questioner'));
 }
 
 function damage(s: GameState, me: ArmySide, them: ArmySide, mine: Stance, theirs: Stance, isDefender: boolean): number {
@@ -336,8 +345,21 @@ export function defendWithCaptains(s: GameState): BattleState | null {
   return b;
 }
 
+/**
+ * A lord who Wove is spent: they sit out the next full season, or two if their side lost
+ * (a retreat counts as lost).
+ */
+function restChannelers(s: GameState, b: BattleState): void {
+  const won = { attacker: b.result === 'attacker', defender: b.result !== 'attacker' };
+  for (const side of ['attacker', 'defender'] as const) {
+    const id = b[side].heroId;
+    if (b[side].weaveUsed && id) s.heroes[id].restUntil = seasonNumber(s) + (won[side] ? 2 : 3);
+  }
+}
+
 /** Apply a finished battle to the map. */
 export function resolveBattle(s: GameState, b: BattleState): void {
+  restChannelers(s, b);
   const from = s.provinces[b.from];
   const to = s.provinces[b.to];
   const att = b.attacker.owner as FactionId;
@@ -410,6 +432,7 @@ function concede(s: GameState, b: BattleState, line: string): void {
   b.result = 'attacker';
   b.lines.push(line);
   delete s.pendingDefense;
+  restChannelers(s, b);
   captureProvince(s, b);
   checkVictory(s);
 }

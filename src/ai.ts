@@ -9,6 +9,7 @@ import {
   fortify,
   isBattle,
   isHostile,
+  isResting,
   neighbors,
   petitionTower,
   provincesOf,
@@ -23,7 +24,8 @@ import type { BattleState, FactionId, GameState, Owner, Province } from './types
 /** Rough fighting value of a garrison, counting its commander and walls. */
 function garrisonValue(s: GameState, p: Province, defending: boolean): number {
   const h = bestHero(s, p.id);
-  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && h.power >= 5 ? 0.25 : 0);
+  // a channeler resting after a Weave fights on their war rating alone
+  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && h.power >= 5 && !isResting(s, h) ? 0.25 : 0);
   return p.troops * heroMult * (defending ? 1 + 0.15 * p.defense : 1);
 }
 
