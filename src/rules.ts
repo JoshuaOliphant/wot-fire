@@ -47,11 +47,12 @@ export function heroesAt(s: GameState, provinceId: string): Hero[] {
   return Object.values(s.heroes).filter((h) => h.location === provinceId && h.owner === p.owner);
 }
 
-/** Heroes stationed in a province, strongest commander first. */
+/** The strongest commander stationed in a province; a resting channeler counts on war alone. */
 export function bestHero(s: GameState, provinceId: string): Hero | null {
   const hs = heroesAt(s, provinceId);
   if (!hs.length) return null;
-  return hs.sort((a, b) => b.war + b.power * 0.5 - (a.war + a.power * 0.5))[0];
+  const score = (h: Hero) => h.war + (isResting(s, h) ? 0 : h.power * 0.5);
+  return hs.sort((a, b) => score(b) - score(a))[0];
 }
 
 export function provincesOf(s: GameState, o: Owner): Province[] {
@@ -432,7 +433,6 @@ function concede(s: GameState, b: BattleState, line: string): void {
   b.result = 'attacker';
   b.lines.push(line);
   delete s.pendingDefense;
-  restChannelers(s, b);
   captureProvince(s, b);
   checkVictory(s);
 }

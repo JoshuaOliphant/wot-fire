@@ -5,6 +5,7 @@ import {
   advanceSeason,
   autoBattle,
   battleRound,
+  bestHero,
   canWeave,
   defendWithCaptains,
   fallBack,
@@ -150,6 +151,15 @@ describe('channelers rest', () => {
     for (const h of Object.values(old.heroes) as { restUntil?: number }[]) delete h.restUntil;
     expect(Object.values(old.heroes).some((h) => isResting(old, h as never))).toBe(false);
     endSeason(old); // the game carries on
+  });
+
+  it('a resting channeler gives up command to a better fighter', () => {
+    const s = newGame('andor', 6);
+    s.heroes.gregorin.location = 'illian';
+    s.heroes.gregorin.war = 9;
+    expect(bestHero(s, 'illian')!.id).toBe('brend'); // war 8 + power 9
+    s.heroes.brend.restUntil = seasonNumber(s) + 1;
+    expect(bestHero(s, 'illian')!.id).toBe('gregorin');
   });
 
   it('the AI strikes a province while its channeler rests', () => {

@@ -384,7 +384,7 @@ function battleModal(state: GameState, b: BattleState) {
         <button class="opt" data-act="stance" data-s="hold">HOLD<small>brace</small></button>
         ${
           myLord && isResting(state, myLord)
-            ? `<button class="opt" disabled>RESTING<small>${seasonLabel(myLord.restUntil!)}</small></button>`
+            ? `<button class="opt" disabled>RESTING<small>${seasonLabel(myLord.restUntil!).toUpperCase()}</small></button>`
             : `<button class="opt" data-act="stance" data-s="weave" ${canWeave(state, me, them) ? '' : 'disabled'}>WEAVE<small>once</small></button>`
         }
         <button class="opt" data-act="stance" data-s="retreat">RETREAT<small>${playerSide === 'attacker' ? 'go home' : 'abandon it'}</small></button></div>`;
