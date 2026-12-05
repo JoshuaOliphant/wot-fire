@@ -8,6 +8,7 @@ import {
   canWeave,
   defendWithCaptains,
   fallBack,
+  fallBackGain,
   fallBackTargets,
   finishDefense,
   isBattle,
@@ -162,6 +163,9 @@ describe('defense', () => {
     expect(fallBackTargets(s, 'caemlyn').sort()).toEqual(['whitebridge']);
     expect(fallBack(s, b, 'cairhien').ok).toBe(false); // not the player's
     expect(fallBack(s, b, 'baerlon').ok).toBe(false); // not next to Caemlyn
+    const fought = structuredClone(b);
+    fought.round = 1;
+    expect(fallBack(s, fought, 'whitebridge').ok).toBe(false); // not the pending, unfought attack
     expect(fallBack(s, b, 'whitebridge').ok).toBe(true);
     expect(s.provinces.whitebridge.troops).toBe(30 + 35); // floor(39 * 0.9)
     expect(s.heroes.morgase.location).toBe('whitebridge');
@@ -178,6 +182,7 @@ describe('defense', () => {
     s.provinces.whitebridge.troops = 200;
     const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
     expect(b.to).toBe('caemlyn');
+    expect(fallBackGain(s, 'caemlyn', 'whitebridge')).toBe(50);
     fallBack(s, b, 'whitebridge');
     expect(s.provinces.whitebridge.troops).toBe(250);
   });
@@ -190,10 +195,13 @@ describe('defense', () => {
 
   it('yielding disbands the garrison and its lords have nowhere to go', () => {
     const s = underAttack();
+    s.provinces.whitebridge.troops = 30;
     const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
-    yieldProvince(s, b);
+    expect(yieldProvince(s, b).ok).toBe(true);
     expect(s.provinces.caemlyn).toMatchObject({ owner: 'cairhien', troops: b.attacker.troops });
+    expect(s.provinces.whitebridge.troops).toBe(30); // nobody escapes to the neighbor
     expect(s.pendingDefense).toBeUndefined();
+    expect(yieldProvince(s, b).ok).toBe(false); // it is over
     const morgase = s.heroes.morgase;
     // no fall back after a lost battle: fealty to the captor in Caemlyn, or exile
     expect([['cairhien', 'caemlyn'], ['neutral', null]]).toContainEqual([morgase.owner, morgase.location]);

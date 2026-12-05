@@ -414,13 +414,21 @@ function concede(s: GameState, b: BattleState, line: string): void {
   checkVictory(s);
 }
 
+/** Men a fall back from `from` would bring to `to`: nine tenths of the garrison, up to the 250 cap. */
+export function fallBackGain(s: GameState, from: string, to: string): number {
+  return Math.min(Math.floor(s.provinces[from].troops * 0.9), MAX_TROOPS - s.provinces[to].troops);
+}
+
+const unfought = (s: GameState, b: BattleState) => b === s.pendingDefense && b.round === 0 && !b.over;
+
 /** FALL BACK: nine tenths of the garrison and every lord withdraw to `to`; the attacker takes the province. */
 export function fallBack(s: GameState, b: BattleState, to: string): ActionResult {
+  if (!unfought(s, b)) return fail('Too late to fall back: the battle has begun.');
   if (!fallBackTargets(s, b.to).includes(to)) return fail('You can only fall back to a province of yours next to it.');
   const from = s.provinces[b.to];
   const dest = s.provinces[to];
-  const moved = Math.floor(from.troops * 0.9);
-  dest.troops = Math.min(MAX_TROOPS, dest.troops + moved);
+  const moved = fallBackGain(s, from.id, to);
+  dest.troops += moved;
   handleBeatenLords(s, from.id, b.attacker.owner as FactionId, to);
   log(s, `${ownerName(s, from.owner)} falls back from ${from.name} to ${dest.name} with ${moved} men.`);
   concede(s, b, `The garrison of ${from.name} falls back to ${dest.name}.`);
@@ -428,11 +436,13 @@ export function fallBack(s: GameState, b: BattleState, to: string): ActionResult
 }
 
 /** YIELD: the garrison disbands and the province is handed over; its lords have nowhere to go. */
-export function yieldProvince(s: GameState, b: BattleState): void {
+export function yieldProvince(s: GameState, b: BattleState): ActionResult {
+  if (!unfought(s, b)) return fail('Too late to yield: the battle has begun.');
   const from = s.provinces[b.to];
   log(s, `${ownerName(s, from.owner)} yields ${from.name} without a fight.`);
   handleBeatenLords(s, from.id, b.attacker.owner as FactionId, null);
   concede(s, b, `${from.name} opens its gates.`);
+  return ok;
 }
 
 function checkElimination(s: GameState, f: FactionId) {

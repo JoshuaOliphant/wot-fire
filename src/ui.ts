@@ -9,6 +9,7 @@ import {
   defendWithCaptains,
   develop,
   fallBack,
+  fallBackGain,
   fallBackTargets,
   feast,
   finishDefense,
@@ -345,9 +346,9 @@ function defenseModal(state: GameState, b: BattleState) {
   const targets = fallBackTargets(state, to.id);
   const saved = Math.floor(to.troops * 0.9);
   const choices = pickingFallBack
-    ? `<p>Fall back with <b>${saved}</b> men${lords.length ? ' and every lord' : ''} to:</p>
+    ? `<p>Fall back with up to <b>${saved}</b> men${lords.length ? ' and every lord' : ''} to:</p>
       <div class="choices">${targets
-        .map((id) => `<button class="opt" data-act="fallback-to" data-to="${id}">${esc(state.provinces[id].name.toUpperCase())}<small>${state.provinces[id].troops} men there</small></button>`)
+        .map((id) => `<button class="opt" data-act="fallback-to" data-to="${id}">${esc(state.provinces[id].name.toUpperCase())}<small>+${fallBackGain(state, to.id, id)} men (${state.provinces[id].troops} there)</small></button>`)
         .join('')}</div>
       <div class="row"><button data-act="fallback-cancel">BACK</button></div>`
     : `<div class="choices">
@@ -727,7 +728,7 @@ function onClick(e: MouseEvent) {
     case 'fallback':
     case 'fallback-cancel':
       if (!st.pendingDefense) break;
-      pickingFallBack = act === 'fallback';
+      pickingFallBack = act === 'fallback' && fallBackTargets(st, st.pendingDefense.to).length > 0;
       defenseModal(st, st.pendingDefense);
       play('select');
       break;
@@ -745,7 +746,7 @@ function onClick(e: MouseEvent) {
     case 'yield': {
       const b = st.pendingDefense;
       if (!b) break;
-      yieldProvince(st, b);
+      if (!yieldProvince(st, b).ok) break;
       toast = `${st.provinces[b.to].name} opens its gates.`;
       play('defeat');
       afterDefense(st, b, 900);
