@@ -47,7 +47,12 @@ export function ownerName(s: GameState, o: Owner): string {
 
 export function heroesAt(s: GameState, provinceId: string): Hero[] {
   const p = s.provinces[provinceId];
-  return Object.values(s.heroes).filter((h) => h.location === provinceId && h.owner === p.owner);
+  return Object.values(s.heroes).filter((h) => h.location === provinceId && h.owner === p.owner && !h.captiveOf);
+}
+
+/** Lords held captive in a province (always a captor's capital). */
+export function captivesAt(s: GameState, provinceId: string): Hero[] {
+  return Object.values(s.heroes).filter((h) => h.captiveOf && h.location === provinceId);
 }
 
 /** The strongest commander stationed in a province; a resting channeler counts on war alone. */
@@ -156,7 +161,7 @@ export function transfer(s: GameState, from: string, to: string, troops: number,
   if (troops === 0 && !heroId) return fail('Nothing to move.');
   a.troops -= troops;
   b.troops += troops;
-  if (heroId && s.heroes[heroId]?.location === from) s.heroes[heroId].location = to;
+  if (heroId && s.heroes[heroId]?.location === from && !s.heroes[heroId].captiveOf) s.heroes[heroId].location = to;
   a.acted = true;
   return ok;
 }
@@ -215,7 +220,7 @@ export function startMarch(s: GameState, from: string, to: string, troops: numbe
   if (!isHostile(s, who, b.owner)) return fail(`You have a truce with ${ownerName(s, b.owner)}.`);
   troops = Math.max(0, Math.min(troops, a.troops));
   if (troops < 1) return fail('An army needs soldiers.');
-  if (heroId && s.heroes[heroId]?.location !== from) heroId = null;
+  if (heroId && (s.heroes[heroId]?.location !== from || s.heroes[heroId].captiveOf)) heroId = null;
   a.troops -= troops;
   a.acted = true;
   if (heroId) s.heroes[heroId].location = null; // in the field
@@ -397,22 +402,98 @@ export function fallBackTargets(s: GameState, provinceId: string): string[] {
 
 /**
  * What becomes of the lords of a province that falls to `captor`: they ride to `fallback` if
- * there is one, otherwise each swears fealty (40%, never a Shadow lord) or goes into exile.
+ * there is one, otherwise they are taken captive. The Shadow takes no captives (it exiles them)
+ * and only the player may hold a Shadow lord, to exile. An AI captor tries once to win a captive
+ * over and otherwise holds them for ransom; the player decides through `pendingCaptives`.
  */
 export function handleBeatenLords(s: GameState, provinceId: string, captor: FactionId, fallback: string | null): void {
   for (const h of heroesAt(s, provinceId)) {
     if (fallback) {
       h.location = fallback;
-    } else if (h.owner !== 'shadow' && rand(s) < 0.4) {
-      h.owner = captor;
-      h.location = provinceId;
-      log(s, `${h.name} swears fealty to ${ownerName(s, captor)}.`);
+    } else if (captor === 'shadow' || (h.owner === 'shadow' && captor !== s.player)) {
+      exile(s, h);
     } else {
-      h.owner = 'neutral';
-      h.location = null;
-      log(s, `${h.name} vanishes into exile.`);
+      h.captiveOf = captor;
+      h.location = s.factions[captor].capital;
+      const mine = h.owner === s.player ? 'Your lord ' : '';
+      log(s, `${mine}${h.name} is taken captive by ${ownerName(s, captor)}.`);
+      if (captor === s.player) {
+        (s.pendingCaptives ??= []).push(h.id);
+      } else if (!recruitCaptive(s, h.id)) {
+        holdForRansom(s, h.id);
+      }
     }
   }
+}
+
+function exile(s: GameState, h: Hero) {
+  h.owner = 'neutral';
+  h.location = null;
+  h.captiveOf = null;
+  delete h.ransomSeasons;
+  delete h.recruitTried;
+  log(s, `${h.name} vanishes into exile.`);
+}
+
+function setFree(s: GameState, h: Hero) {
+  h.captiveOf = null;
+  delete h.ransomSeasons;
+  delete h.recruitTried;
+  if (s.pendingCaptives) s.pendingCaptives = s.pendingCaptives.filter((id) => id !== h.id);
+}
+
+/** Chance a captive swears fealty to their captor: less for a great warrior, more once their nation has fallen. */
+export function recruitChance(s: GameState, heroId: string): number {
+  const h = s.heroes[heroId];
+  if (!h.captiveOf || h.owner === 'shadow' || h.recruitTried) return 0;
+  const fallen = h.owner === 'neutral' || !s.factions[h.owner].alive;
+  return Math.min(0.9, Math.max(0.05, 0.55 - h.war * 0.05 + (fallen ? 0.3 : 0)));
+}
+
+/** RECRUIT: one try to win the captive over. True if they swear fealty; otherwise they stay captive. */
+export function recruitCaptive(s: GameState, heroId: string): boolean {
+  const h = s.heroes[heroId];
+  const captor = h.captiveOf;
+  if (!captor) return false;
+  const chance = recruitChance(s, heroId);
+  h.recruitTried = true;
+  if (rand(s) >= chance) {
+    log(s, `${h.name} refuses to serve ${ownerName(s, captor)}.`);
+    return false;
+  }
+  setFree(s, h);
+  h.owner = captor;
+  h.location = s.factions[captor].capital;
+  log(s, `${h.name} swears fealty to ${ownerName(s, captor)}.`);
+  return true;
+}
+
+/** RELEASE: the captive goes home to their capital, war -1 (minimum 1), or into exile if their nation has fallen. */
+export function releaseCaptive(s: GameState, heroId: string): void {
+  const h = s.heroes[heroId];
+  if (!h.captiveOf) return;
+  setFree(s, h);
+  h.war = Math.max(1, h.war - 1);
+  if (h.owner === 'neutral' || !s.factions[h.owner].alive) return exile(s, h);
+  h.location = s.factions[h.owner].capital;
+  log(s, `${h.name} is released and rides home to ${s.provinces[h.location].name}.`);
+}
+
+/** EXILE: the captive is sent away for good. */
+export function exileCaptive(s: GameState, heroId: string): void {
+  const h = s.heroes[heroId];
+  if (!h.captiveOf) return;
+  setFree(s, h);
+  exile(s, h);
+}
+
+/** RANSOM: hold the captive until their nation pays. */
+export function holdForRansom(s: GameState, heroId: string): void {
+  const h = s.heroes[heroId];
+  if (!h.captiveOf || h.owner === 'shadow') return;
+  h.ransomSeasons = 0;
+  if (s.pendingCaptives) s.pendingCaptives = s.pendingCaptives.filter((id) => id !== h.id);
+  log(s, `${ownerName(s, h.captiveOf)} holds ${h.name} for ransom.`);
 }
 
 /** The attacker of `b` takes its target: its army becomes the garrison and its lord moves in. */
@@ -427,6 +508,13 @@ function captureProvince(s: GameState, b: BattleState): void {
   to.acted = true;
   if (b.attacker.heroId) s.heroes[b.attacker.heroId].location = to.id;
   log(s, `${ownerName(s, att)} takes ${to.name} from ${ownerName(s, defender)}.`);
+  // lords held captive here by the beaten nation are freed if the victor is their own nation
+  for (const h of captivesAt(s, to.id)) {
+    if (h.owner === att) {
+      setFree(s, h);
+      log(s, `${h.name} is freed from captivity.`);
+    }
+  }
   if (defender !== 'neutral') checkElimination(s, defender);
 }
 
@@ -479,17 +567,21 @@ function checkElimination(s: GameState, f: FactionId) {
   const fac = s.factions[f];
   if (!owned.length) {
     fac.alive = false;
+    log(s, `${fac.name} has fallen.`);
     for (const h of Object.values(s.heroes)) {
       if (h.owner === f) {
+        // its captive lords stay captive, now of no nation
         h.owner = 'neutral';
-        h.location = null;
+        if (!h.captiveOf) h.location = null;
+      } else if (h.captiveOf === f) {
+        releaseCaptive(s, h.id); // a fallen captor's captives go free
       }
     }
-    log(s, `${fac.name} has fallen.`);
   } else if (s.provinces[fac.capital].owner !== f) {
     const next = owned.sort((a, b) => b.wealth - a.wealth)[0];
     fac.capital = next.id;
     log(s, `${fac.name} moves its court to ${next.name}.`);
+    for (const h of Object.values(s.heroes)) if (h.captiveOf === f) h.location = next.id; // captives move with it
   }
 }
 

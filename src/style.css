@@ -126,6 +126,7 @@ aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-
 .hstats .pw { color: var(--magic); }
 .hstats .trait { color: var(--gold); }
 .rest { color: var(--muted); }
+.held { margin-top: 8px; font-size: 18px; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
 .actions .hint { grid-column: 1 / -1; margin: 0; color: var(--gold); }
 .toast {

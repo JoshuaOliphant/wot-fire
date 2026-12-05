@@ -24,6 +24,12 @@ export interface Hero {
   traits: Trait[];
   /** First season number (see `seasonNumber`) the lord may Weave again; missing means rested. */
   restUntil?: number;
+  /** The nation holding this lord captive at its capital (`location`); `owner` stays their nation. */
+  captiveOf?: FactionId | null;
+  /** Seasons held for ransom so far; missing when not held for ransom. */
+  ransomSeasons?: number;
+  /** The captor already tried to win this captive over and was refused. */
+  recruitTried?: boolean;
 }
 
 export interface Province {
@@ -69,6 +75,8 @@ export interface GameState {
   turnQueue?: string[];
   /** An AI army declared against the player and waiting for the player's answer; no round fought yet. */
   pendingDefense?: BattleState;
+  /** Lords the player's army took captive, awaiting the player's decision. */
+  pendingCaptives?: string[];
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';

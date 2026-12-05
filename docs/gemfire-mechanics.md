@@ -125,7 +125,7 @@ Gemfire's signature system: each army is four regular units plus one optional **
 | Gem guardians | Six collectible wizards plus one stronger dragon held by the tyrant. Strength 110-160, move 2-3, four range shapes [T]. Owning one lets any of your provinces field it [T]. | C | Channelers Weave once per battle (power*4+8 burst). | PARTIAL (deliberately re-themed; see §12) |
 | Cooldown | A guardian rests **3 months** after a battle, **5** if it lost [T][H][N]. Core strategy: strike a rival right after it spent its guardian [T][H]. | C | A lord who Wove sits out the next full season (two if their side lost); the card shows RESTING and the AI strikes provinces whose channeler rests. | DONE (#6) |
 | Attrition | Guardians lose a flat ~10% strength per attack, never die, and flee when low [T][H][N]. | C | Single burst. | PARTIAL |
-| Capture by conquest | Eliminating a family transfers its guardians to you; the win condition doubles as "collect them all" [T][N]. | C | Heroes may swear fealty on capture (40%). | PARTIAL |
+| Capture by conquest | Eliminating a family transfers its guardians to you; the win condition doubles as "collect them all" [T][N]. | C | Captured lords may be recruited (#7); a fallen nation's captives stay captive and are easier to win. | PARTIAL |
 | Hired mercenaries | ~16 types; cost 20-60 gold, strength 100-180, some fly over fences/rivers/trees, some ranged. Bound to one province, moved with Move Troops, quarterly upkeep, desert if unpaid; human mercenaries sometimes desert anyway; some monsters **rampage** and wreck the province [T][H]. Hired units also eat battle food [T]. | C | None. | MISSING (WoT: Ogier stonemasons, Aiel septs, Whitecloak free companies, Tinker caravans as non-combat) |
 | Free event champion | A strong one-battle unit that volunteers after steady development; no upkeep, never deserts, gone after one fight [T][H]. | C | Ta'veren arrive from the Two Rivers each spring. | PARTIAL (ours are permanent heroes) |
 
@@ -154,9 +154,9 @@ Gemfire's signature system: each army is four regular units plus one optional **
 
 | Mechanic | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
-| Capture chance | The losing commander may be captured; near-certain if they had nowhere to retreat; always when a family's last province falls [T]. | C | 40% fealty roll if no fallback, else exile. | PARTIAL |
+| Capture chance | The losing commander may be captured; near-certain if they had nowhere to retreat; always when a family's last province falls [T]. | C | A defending lord with nowhere to fall back is taken captive to the victor's capital (the Shadow exiles instead). | DONE (#7) |
 | Ransom | For a vassal, the loser's family is offered ransom in gold or (pricier) food; paid ransom goes to the winning province [T][H][N]. | C | None. | MISSING |
-| Recruit / Release / Banish | If unpaid (or a ruler): **Recruit** (much likelier than Defection; recruiting a ruler takes their whole family), **Release** (lowers their Military), **Banish** (gone forever, triggers succession) [T][H][N]. | C | Automatic. | MISSING (design.md #2) |
+| Recruit / Release / Banish | If unpaid (or a ruler): **Recruit** (much likelier than Defection; recruiting a ruler takes their whole family), **Release** (lowers their Military), **Banish** (gone forever, triggers succession) [T][H][N]. | C | The player picks RECRUIT (chance shown, falls with war, rises once their nation has fallen), RANSOM, RELEASE (war -1) or EXILE; AI captors try to recruit once, else hold for ransom. | DONE (#7) |
 
 ## 8. Events
 
@@ -217,7 +217,7 @@ These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
 1. ~~Player chooses to **Fight / Retreat / Surrender** when attacked~~ (done: #4, #5).
 2. ~~**Champion cooldown** across battles~~ (done: #6).
-3. **Captives: Ransom / Recruit / Release / Exile** plus **Defection** from the capital (design.md #2).
+3. **Captives: Ransom / Recruit / Release / Exile** (captives done: #7) plus **Defection** from the capital (design.md #2).
 4. **Lord governing stat** + **Change Lord**; Develop and Feast scale with it.
 5. **Food** as a second resource with a harvest, a market, and army rations (design.md #3).
 6. **Events**: seasonal regional disasters, plague, small windfalls; good-event odds rise with development.

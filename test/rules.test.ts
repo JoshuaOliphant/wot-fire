@@ -7,13 +7,22 @@ import {
   battleRound,
   bestHero,
   canWeave,
+  captivesAt,
   defendWithCaptains,
+  exileCaptive,
   fallBack,
   fallBackGain,
   fallBackTargets,
   finishDefense,
+  handleBeatenLords,
+  heroesAt,
+  holdForRansom,
   isBattle,
   isResting,
+  rand,
+  recruitCaptive,
+  recruitChance,
+  releaseCaptive,
   seasonNumber,
   playRound,
   petitionTower,
@@ -295,8 +304,154 @@ describe('defense', () => {
     expect(s.pendingDefense).toBeUndefined();
     expect(yieldProvince(s, b).ok).toBe(false); // it is over
     const morgase = s.heroes.morgase;
-    // no fall back after a lost battle: fealty to the captor in Caemlyn, or exile
-    expect([['cairhien', 'caemlyn'], ['neutral', null]]).toContainEqual([morgase.owner, morgase.location]);
+    // no fall back after a lost battle: taken captive to Cairhien's court (where she may be won over)
+    expect(morgase.location).toBe('cairhien');
+    expect(morgase.captiveOf === 'cairhien' || morgase.owner === 'cairhien').toBe(true);
+  });
+});
+
+describe('captives', () => {
+  type State = ReturnType<typeof newGame>;
+  /** Make the next roll land below (or at and above) `p`. */
+  function rig(s: State, p: number, below = true) {
+    for (let x = 1; ; x++) {
+      const probe = { rngState: x } as State;
+      if (rand(probe) < p === below) return void (s.rngState = x);
+    }
+  }
+  /** Andor storms Cairhien, whose only other land is given away: Galldrian has nowhere to fall back. */
+  function stormCairhien() {
+    const s = newGame('andor', 8);
+    s.provinces.eianrod.owner = 'tear';
+    s.provinces.caemlyn.troops = 250;
+    s.provinces.cairhien.troops = 1;
+    const b = startMarch(s, 'caemlyn', 'cairhien', 250, 'morgase');
+    if (!isBattle(b)) throw new Error('expected battle');
+    autoBattle(s, b);
+    resolveBattle(s, b);
+    return s;
+  }
+
+  it('a lord with nowhere to fall back is taken captive to the victor\'s capital, out of the fight', () => {
+    const s = stormCairhien();
+    const g = s.heroes.galldrian;
+    expect(g).toMatchObject({ captiveOf: 'andor', location: 'caemlyn' });
+    expect(s.pendingCaptives).toEqual(['galldrian']);
+    expect(heroesAt(s, 'caemlyn').map((h) => h.id)).not.toContain('galldrian');
+    expect(captivesAt(s, 'caemlyn').map((h) => h.id)).toEqual(['galldrian']);
+    expect(s.log.some((l) => l.includes('Galldrian is taken captive by Andor'))).toBe(true);
+    // Cairhien has fallen, and Galldrian stays captive as a lord of no nation
+    expect(s.factions.cairhien.alive).toBe(false);
+    expect(g.owner).toBe('neutral');
+  });
+
+  it('recruiting is likelier for a lesser warrior and for a lord whose nation has fallen', () => {
+    const s = newGame('andor', 8);
+    for (const id of ['gregorin', 'brend']) handleBeatenLords(s, s.heroes[id].location!, 'andor', null);
+    expect(recruitChance(s, 'gregorin')).toBeGreaterThan(recruitChance(s, 'brend')); // war 5 vs 8
+    const before = recruitChance(s, 'brend');
+    s.factions.illian.alive = false;
+    expect(recruitChance(s, 'brend')).toBeGreaterThan(before);
+    expect(recruitChance(s, 'morgase')).toBe(0); // not a captive
+  });
+
+  it('a recruited captive serves the captor; a refusal keeps them captive and ends the offer', () => {
+    const s = newGame('andor', 8);
+    handleBeatenLords(s, 'lugard', 'andor', null);
+    rig(s, recruitChance(s, 'gregorin'), false);
+    expect(recruitCaptive(s, 'gregorin')).toBe(false);
+    expect(s.heroes.gregorin.captiveOf).toBe('andor');
+    expect(recruitChance(s, 'gregorin')).toBe(0);
+
+    const s2 = newGame('andor', 8);
+    handleBeatenLords(s2, 'lugard', 'andor', null);
+    rig(s2, recruitChance(s2, 'gregorin'));
+    expect(recruitCaptive(s2, 'gregorin')).toBe(true);
+    expect(s2.heroes.gregorin).toMatchObject({ owner: 'andor', location: 'caemlyn', captiveOf: null });
+    expect(s2.pendingCaptives).toEqual([]);
+  });
+
+  it('release sends the captive home a little humbled, exile sends them away, ransom holds them', () => {
+    const s = newGame('andor', 8);
+    for (const p of ['lugard', 'haddon', 'eianrod']) handleBeatenLords(s, p, 'andor', null);
+    releaseCaptive(s, 'gregorin');
+    expect(s.heroes.gregorin).toMatchObject({ owner: 'illian', location: 'illian', war: 4, captiveOf: null });
+    exileCaptive(s, 'rodrivar');
+    expect(s.heroes.rodrivar).toMatchObject({ owner: 'neutral', location: null, captiveOf: null });
+    holdForRansom(s, 'barthanes');
+    expect(s.heroes.barthanes).toMatchObject({ captiveOf: 'andor', ransomSeasons: 0 });
+    expect(s.pendingCaptives).toEqual([]);
+    s.heroes.verin.war = 1;
+    s.heroes.verin.captiveOf = 'andor';
+    s.heroes.verin.owner = 'cairhien';
+    releaseCaptive(s, 'verin');
+    expect(s.heroes.verin.war).toBe(1); // war never drops below 1
+  });
+
+  it('the Shadow takes no captives, and only the player may hold a Shadow lord, to exile', () => {
+    const s = newGame('andor', 8);
+    handleBeatenLords(s, 'baerlon', 'shadow', null);
+    expect(s.heroes.elayne).toMatchObject({ owner: 'neutral', location: null });
+    handleBeatenLords(s, 'blightW', 'cairhien', null);
+    expect(s.heroes.fade).toMatchObject({ owner: 'neutral', location: null });
+    handleBeatenLords(s, 'blightE', 'andor', null);
+    expect(s.heroes.baalzamon.captiveOf).toBe('andor');
+    expect(recruitChance(s, 'baalzamon')).toBe(0);
+  });
+
+  it('an AI captor tries once to win the captive over, else holds them for ransom', () => {
+    for (const roll of [true, false]) {
+      const s = newGame('andor', 8);
+      rig(s, 0.5 - 0.05 * s.heroes.elayne.war, roll); // recruit chance for Elayne (war 3)
+      handleBeatenLords(s, 'baerlon', 'cairhien', null);
+      const e = s.heroes.elayne;
+      if (roll) expect(e).toMatchObject({ owner: 'cairhien', location: 'cairhien', captiveOf: null });
+      else expect(e).toMatchObject({ owner: 'andor', captiveOf: 'cairhien', ransomSeasons: 0, location: 'cairhien' });
+      expect(s.pendingCaptives ?? []).toEqual([]);
+      expect(s.log.some((l) => l.includes('Your lord Elayne is taken captive'))).toBe(true);
+    }
+  });
+
+  /** Tear holds Barthanes for ransom; Illian then storms the city of Tear. */
+  function tearFalls(tearKeeps: string[]) {
+    const s = newGame('andor', 8);
+    rig(s, recruitChance(s, 'barthanes') || 0.45, false);
+    handleBeatenLords(s, 'eianrod', 'tear', null);
+    for (const p of ['haddon', 'godan']) if (!tearKeeps.includes(p)) s.provinces[p].owner = 'illian';
+    s.provinces.maredo.troops = 250;
+    s.provinces.tear.troops = 0;
+    const b = startMarch(s, 'maredo', 'tear', 250, null);
+    if (!isBattle(b)) throw new Error('expected battle');
+    autoBattle(s, b);
+    resolveBattle(s, b);
+    return s;
+  }
+
+  it('captives follow the court when the captor loses its capital', () => {
+    const s = tearFalls(['haddon', 'godan']);
+    expect(s.factions.tear.capital).toBe('godan');
+    expect(s.heroes.barthanes).toMatchObject({ captiveOf: 'tear', location: 'godan' });
+  });
+
+  it('captives go home when their captor falls', () => {
+    const s = tearFalls([]);
+    expect(s.factions.tear.alive).toBe(false);
+    expect(s.heroes.barthanes).toMatchObject({ captiveOf: null, owner: 'cairhien', location: 'cairhien' });
+  });
+
+  it('a nation that takes the city where its lord is held sets them free', () => {
+    const s = newGame('andor', 8);
+    handleBeatenLords(s, 'baerlon', 'cairhien', null);
+    s.heroes.elayne.owner = 'andor'; // whatever the recruit roll did
+    s.heroes.elayne.captiveOf = 'cairhien';
+    s.heroes.elayne.location = 'cairhien';
+    s.provinces.caemlyn.troops = 250;
+    s.provinces.cairhien.troops = 0;
+    const b = startMarch(s, 'caemlyn', 'cairhien', 250, null);
+    if (!isBattle(b)) throw new Error('expected battle');
+    autoBattle(s, b);
+    resolveBattle(s, b);
+    expect(s.heroes.elayne).toMatchObject({ owner: 'andor', captiveOf: null, location: 'cairhien' });
   });
 });
 
@@ -366,7 +521,8 @@ describe('simulation', () => {
         }
         for (const f of Object.values(s.factions)) expect(f.gold).toBeGreaterThanOrEqual(0);
         for (const h of Object.values(s.heroes)) {
-          if (h.location) expect(s.provinces[h.location].owner).toBe(h.owner);
+          if (h.location) expect(s.provinces[h.location].owner).toBe(h.captiveOf ?? h.owner);
+          if (h.captiveOf) expect(h.location).toBe(s.factions[h.captiveOf].capital);
         }
       }
     }

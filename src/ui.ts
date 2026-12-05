@@ -7,9 +7,11 @@ import {
   canAct,
   canChannel,
   canWeave,
+  captivesAt,
   dateLabel,
   defendWithCaptains,
   develop,
+  exileCaptive,
   fallBack,
   fallBackGain,
   fallBackTargets,
@@ -17,6 +19,7 @@ import {
   finishDefense,
   fortify,
   heroesAt,
+  holdForRansom,
   isBattle,
   isResting,
   isHostile,
@@ -28,6 +31,9 @@ import {
   proposeTruce,
   provincesOf,
   recruit,
+  recruitCaptive,
+  recruitChance,
+  releaseCaptive,
   resolveBattle,
   season,
   seasonLabel,
@@ -215,7 +221,17 @@ function provincePanel(state: GameState): string {
       <div><dt>LOYAL</dt><dd>${p.loyalty}</dd></div>
     </dl>
     ${heroes.length ? `<ul class="heroes">${heroes.map((h) => heroCard(state, h)).join('')}</ul>` : '<p class="muted nolords">No lords here.</p>'}
+    ${held(state, p.id)}
   </div>`;
+}
+
+/** "Held: Galldrian (Cairhien), ..." for the captives kept in a province. */
+function held(state: GameState, provinceId: string): string {
+  const cs = captivesAt(state, provinceId);
+  if (!cs.length) return '';
+  return `<p class="held"><span class="muted">HELD:</span> ${cs
+    .map((h) => `${esc(h.name)} <span class="muted">(${h.owner === 'neutral' ? 'no nation' : esc(state.factions[h.owner].name)}${h.ransomSeasons !== undefined ? ', ransom' : ''})</span>`)
+    .join(', ')}</p>`;
 }
 
 function actionButtons(state: GameState, p: Province): string {
@@ -399,6 +415,25 @@ function battleModal(state: GameState, b: BattleState) {
     ${controls}</div>`;
 }
 
+/** The player's army took a lord captive: decide their fate. */
+function captiveModal(state: GameState, id: string) {
+  const h = state.heroes[id];
+  const nation = h.owner === 'neutral' || !state.factions[h.owner].alive ? 'their nation has fallen' : `of ${esc(state.factions[h.owner].name)}`;
+  const chance = Math.round(recruitChance(state, id) * 100);
+  const shadow = h.owner === 'shadow';
+  const opt = (act: string, label: string, note: string, enabled = true) =>
+    `<button class="opt" data-act="captive" data-do="${act}" data-id="${id}" ${enabled ? '' : 'disabled'}>${label}<small>${note}</small></button>`;
+  modal = `<div class="win modal" data-captive><h2>A CAPTIVE</h2>
+    <ul class="heroes">${heroCard(state, h)}</ul>
+    <p>${esc(h.name)}, ${nation}, is in your hands at ${esc(state.provinces[h.location!].name)}.</p>
+    <div class="choices">
+      ${shadow ? '' : opt('recruit', 'RECRUIT', h.recruitTried ? 'refused you' : `${chance}% to swear fealty`, !h.recruitTried && chance > 0)}
+      ${shadow ? '' : opt('ransom', 'RANSOM', 'hold until they pay')}
+      ${shadow ? '' : opt('release', 'RELEASE', 'send home, war -1')}
+      ${opt('exile', 'EXILE', 'gone for good')}
+    </div></div>`;
+}
+
 function reportModal(state: GameState, lines: string[], hits: number) {
   const over = state.winner
     ? `<p class="result">${state.winner === state.player ? 'THE WESTLANDS KNEEL TO YOU. THE WHEEL WEAVES YOUR NAME INTO LEGEND.' : `${esc(state.factions[state.winner].name.toUpperCase())} HAS UNITED THE WESTLANDS.`}</p>`
@@ -453,6 +488,12 @@ function run() {
   clearTimeout(timer);
   if (!s || s.winner || playerLost(s) || battle || modal) return render();
   const st = s;
+  const captive = st.pendingCaptives?.[0];
+  if (captive) {
+    selected = centerOn = st.heroes[captive].location;
+    captiveModal(st, captive);
+    return render();
+  }
   if (st.pendingDefense) {
     // an attack on the player is waiting (also after a reload): nothing moves until it is answered
     const b = st.pendingDefense;
@@ -740,6 +781,29 @@ function onClick(e: MouseEvent) {
       battleModal(st, battle);
       play('march');
       break;
+    case 'captive': {
+      const id = actEl!.dataset.id!;
+      const h = st.heroes[id];
+      if (!h.captiveOf) break;
+      const what = actEl!.dataset.do;
+      if (what === 'recruit') {
+        const joined = recruitCaptive(st, id);
+        toast = joined ? `${h.name} swears fealty to you.` : `${h.name} refuses you.`;
+        play(joined ? 'victory' : 'error');
+      } else {
+        if (what === 'ransom') holdForRansom(st, id);
+        else if (what === 'release') releaseCaptive(st, id);
+        else exileCaptive(st, id);
+        play('confirm');
+      }
+      // a refused lord stays in the window to be ransomed, released or exiled
+      if (h.captiveOf && h.recruitTried && st.pendingCaptives?.includes(id)) captiveModal(st, id);
+      else {
+        modal = '';
+        timer = setTimeout(run, 300);
+      }
+      break;
+    }
     case 'fallback':
     case 'fallback-cancel':
       if (!st.pendingDefense) break;
@@ -806,7 +870,7 @@ export function mount(el: HTMLElement) {
   root = el;
   root.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !battle && !s?.pendingDefense) {
+    if (e.key === 'Escape' && !battle && !s?.pendingDefense && !s?.pendingCaptives?.length) {
       if (modal.includes('data-report')) timer = setTimeout(run, 300);
       modal = '';
       marching = false;
