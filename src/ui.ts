@@ -20,6 +20,7 @@ import {
   fortify,
   heroesAt,
   holdForRansom,
+  towerLeft,
   homeNation,
   isBattle,
   isResting,
@@ -316,7 +317,7 @@ function marchModal(state: GameState, from: string, to: string) {
 function diplomacyModal(state: GameState) {
   const rivals = (Object.keys(state.factions) as FactionId[]).filter((f) => f !== state.player && state.factions[f].alive);
   const tv = state.provinces.tarValon.owner;
-  const towerLeft = ['moiraine', 'lan', 'verin'].filter((id) => state.heroes[id].owner === 'neutral' && !state.heroes[id].location).length;
+  const towerLeftN = towerLeft(state).length;
   modal = `<div class="win modal"><h2>ENVOYS</h2>
     <p class="muted">Sending envoys uses your capital's order this season.</p>
     <table class="dip">${rivals
@@ -330,8 +331,8 @@ function diplomacyModal(state: GameState) {
       .join('')}</table>
     ${swaySection(state)}
     <h3>THE WHITE TOWER</h3>
-    <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or a Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeft} left.</p>
-    <div class="row"><button data-act="close">BACK</button><button class="primary" data-act="tower" ${towerLeft ? '' : 'disabled'}>PETITION</button></div></div>`;
+    <p class="muted">${tv === 'neutral' ? `For ${COSTS.petition} gold, the Amyrlin may send an Aes Sedai (or a Warder) to your court.` : tv === state.player ? 'You hold Tar Valon. The Tower sends aid freely.' : 'Tar Valon is held by another power.'} ${towerLeftN} left.</p>
+    <div class="row"><button data-act="close">BACK</button><button class="primary" data-act="tower" ${towerLeftN ? '' : 'disabled'}>PETITION</button></div></div>`;
 }
 
 /** Enemy lords the player's envoys could win over, with the chance for each. */
@@ -363,7 +364,7 @@ function army(owner: Owner, troops: number, facingLeft: boolean): string {
 function armySide(state: GameState, a: BattleState['attacker'], label: string, left: boolean): string {
   const h = a.heroId ? state.heroes[a.heroId] : null;
   return `<div class="side">
-    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div>${h && isResting(state, h) ? `<div class="rest">RESTING · ${seasonLabel(h.restUntil!).toUpperCase()}</div>` : ''}</div></div>
+    <div class="who">${h ? `<img class="portrait sm" src="${portrait(h)}" alt="">` : ''}<div><div class="muted">${label}</div>${crest(a.owner)}${ownerName(state, a.owner)}<div class="muted">${h ? esc(h.name) : 'NO COMMANDER'}${a.defense ? ` · WALLS ${a.defense}` : ''}</div>${h && isResting(state, h) ? `<div class="rest">${restLabel(state, h)}</div>` : ''}</div></div>
     <div class="big">${a.troops}</div>
     <div class="troop-grid ${left ? 'right' : ''}">${army(a.owner, a.troops, left)}</div>
   </div>`;
@@ -449,7 +450,7 @@ function captiveModal(state: GameState, id: string) {
     <p>${esc(h.name)}, ${nation}, is in your hands at ${esc(state.provinces[h.location!].name)}.</p>
     <div class="choices">
       ${shadow ? '' : opt('recruit', 'RECRUIT', h.recruitTried ? 'refused you' : `${chance}% to swear fealty`, !h.recruitTried && chance > 0)}
-      ${shadow ? '' : opt('ransom', 'RANSOM', 'hold until they pay')}
+      ${shadow ? '' : opt('ransom', 'RANSOM', home ? 'hold until they pay' : 'no one is left to pay', !!home)}
       ${shadow ? '' : opt('release', 'RELEASE', 'send home, war -1')}
       ${opt('exile', 'EXILE', 'gone for good')}
     </div></div>`;
@@ -869,8 +870,10 @@ function onClick(e: MouseEvent) {
         flash(r);
         if (r.ok) {
           toast = `${st.heroes[id].name} is home.`;
-          if (report) report.lines = [...report.lines, ...logSince(st, last)];
-          seasonStart = st.log.length; // already shown in this report
+          if (report && modal.includes('data-report')) {
+            report.lines = [...report.lines, ...logSince(st, last)];
+            seasonStart = st.log.length; // already shown in this report
+          }
         }
       } else {
         refuseRansom(st, id);

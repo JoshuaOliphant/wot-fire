@@ -9,12 +9,17 @@ const res = await build({
     contents: `
       import { newGame } from './src/data';
       import { aiProvinceTurn, finishSeason, nextActor } from './src/ai';
+      import { captorDecides } from './src/rules';
       export function run(seed, player) {
         const s = newGame(player, seed);
         let i = 0;
         // the AI plays every province, the player's too, in the season's shuffled turn order
         for (; i < 120 && !s.winner; i++) {
-          for (let id = nextActor(s); id && !s.winner; id = nextActor(s)) aiProvinceTurn(s, id);
+          for (let id = nextActor(s); id && !s.winner; id = nextActor(s)) {
+            aiProvinceTurn(s, id);
+            // the player's captives wait for a UI choice; here they get the AI captor's choice
+            if (s.pendingCaptives?.length) captorDecides(s, [...s.pendingCaptives]);
+          }
           finishSeason(s);
         }
         const alive = Object.values(s.factions).filter((f) => f.alive).map((f) => f.id);

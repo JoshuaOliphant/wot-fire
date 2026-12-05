@@ -30,6 +30,8 @@ export interface Hero {
   ransomSeasons?: number;
   /** The captor already tried to win this captive over and was refused. */
   recruitTried?: boolean;
+  /** Sent away for good: the Tower will not send them again. */
+  exiled?: boolean;
 }
 
 export interface Province {

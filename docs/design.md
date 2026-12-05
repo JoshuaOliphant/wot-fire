@@ -5,7 +5,7 @@ Goal for this slice: prove the loop is fun in about ten minutes of play. Everyth
 ## One season
 
 1. **Shuffle.** Every province that has a ruler goes into one turn order, shuffled fresh each season. Nations are interleaved, so a rival can strike before your neighbor gets to react.
-2. **Turns.** The game walks the order one province at a time. The map follows along and a feed window says what each AI province did ("Galldrian leads 44 from Cairhien against Plains of Maredo, and takes it!"). Attacks on your lands get a longer pause and a red alarm. The ▶ button fast-forwards.
+2. **Turns.** The game walks the order one province at a time. The map follows along and a feed window says what each AI province did ("Galldrian leads 44 from Cairhien against Plains of Maredo, and takes it!"). Attacks on your lands sound a red alarm and stop the order until you answer: FIGHT the battle yourself, LET CAPTAINS DECIDE, FALL BACK to a neighbor you hold, or YIELD the province. The ▶ button fast-forwards.
 3. **Your provinces.** When the order reaches one of yours, it stops and waits for one order:
    - **March**: send soldiers (and optionally one lord) to a neighbor. Your own province means reinforce; anyone else's means battle, resolved on the spot.
    - **Recruit** (30g): about 25 soldiers, scaled by loyalty. Costs a little loyalty.

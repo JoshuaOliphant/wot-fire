@@ -410,6 +410,29 @@ describe('captives', () => {
     expect(recruitChance(s, 'baalzamon')).toBe(0);
   });
 
+  it('a Shadow lord held captive vanishes when the Shadow falls, never to be recruited', () => {
+    const s = newGame('andor', 8);
+    s.provinces.blightW.owner = 'andor';
+    s.provinces.shienar.owner = 'andor';
+    s.provinces.shienar.troops = 250;
+    s.provinces.blightE.troops = 1;
+    const b = startMarch(s, 'shienar', 'blightE', 250, null);
+    if (!isBattle(b)) throw new Error('expected battle');
+    autoBattle(s, b);
+    resolveBattle(s, b);
+    expect(s.factions.shadow.alive).toBe(false);
+    expect(s.heroes.baalzamon).toMatchObject({ owner: 'neutral', location: null, captiveOf: null });
+    expect(s.pendingCaptives ?? []).not.toContain('baalzamon');
+  });
+
+  it('an exiled Tower lord never comes back through a petition', () => {
+    const s = newGame('andor', 8);
+    Object.assign(s.heroes.moiraine, { owner: 'cairhien', location: 'cairhien' });
+    handleBeatenLords(s, 'cairhien', 'andor', null);
+    exileCaptive(s, 'moiraine');
+    expect(petitionTower(s, 'andor')).toMatchObject({ ok: true, heroId: 'lan' });
+  });
+
   it('an AI captor tries once to win the captive over, else holds them for ransom', () => {
     for (const roll of [true, false]) {
       const s = newGame('andor', 8);

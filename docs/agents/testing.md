@@ -3,7 +3,8 @@
 Recorded for the compost skills.
 
 Convention: vitest, one suite in `test/rules.test.ts` grouped by `describe` blocks (map, province
-actions, battle, diplomacy and the Pattern, turn order, simulation). Rules and AI are pure
+actions, battle, channelers rest, defense, captives, diplomacy and the Pattern, turn order,
+simulation). Rules and AI are pure
 functions over a `GameState` from `newGame(faction, seed)`; the seeded RNG lives in the state, so
 tests are deterministic. The UI (`src/ui.ts`) has no unit tests: check it in the browser.
 

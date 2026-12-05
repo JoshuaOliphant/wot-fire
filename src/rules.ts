@@ -229,6 +229,11 @@ export function swayLord(s: GameState, who: FactionId, heroId: string): ActionRe
   return { ok: true, joined: true };
 }
 
+/** Tower recruits still waiting to be sent, in order. An exiled one never comes back. */
+export function towerLeft(s: GameState): string[] {
+  return TOWER_RECRUITS.filter((id) => s.heroes[id].owner === 'neutral' && s.heroes[id].location === null && !s.heroes[id].exiled);
+}
+
 export function petitionTower(s: GameState, who: FactionId): ActionResult & { heroId?: string } {
   const cap = s.factions[who].capital;
   if (!canAct(s, cap, who)) return fail('Your capital has already acted this season.');
@@ -236,7 +241,7 @@ export function petitionTower(s: GameState, who: FactionId): ActionResult & { he
   if (who === 'amadicia') return fail('The Children would never ask witches for help.');
   const tv = s.provinces.tarValon.owner;
   if (tv !== 'neutral' && tv !== who) return fail('The White Tower is held by another power.');
-  const next = TOWER_RECRUITS.find((id) => s.heroes[id].owner === 'neutral' && s.heroes[id].location === null);
+  const next = towerLeft(s)[0];
   if (!next) return fail('The Tower has no one left to send.');
   const cost = tv === who ? 0 : COSTS.petition;
   if (!spend(s, who, cost)) return fail('The Tower expects a generous donation.');
@@ -473,18 +478,19 @@ export function captorDecides(s: GameState, ids: string[]): void {
 }
 
 /** A captive set free without the RELEASE penalty (ransomed, let go, or their captor fell): home to their capital, or exile if their nation is gone. */
-function goHome(s: GameState, h: Hero) {
+function goHome(s: GameState, h: Hero, how = 'is freed') {
   setFree(s, h);
   const home = homeNation(s, h);
   if (!home) return exile(s, h);
   h.location = s.factions[home].capital;
-  log(s, `${h.name} is freed and rides home to ${s.provinces[h.location].name}.`);
+  log(s, `${h.name} ${how} and rides home to ${s.provinces[h.location].name}.`);
 }
 
 function exile(s: GameState, h: Hero) {
   h.owner = 'neutral';
   h.location = null;
   h.captiveOf = null;
+  h.exiled = true;
   delete h.ransomSeasons;
   delete h.recruitTried;
   log(s, `${h.name} vanishes into exile.`);
@@ -528,12 +534,8 @@ export function recruitCaptive(s: GameState, heroId: string): boolean {
 export function releaseCaptive(s: GameState, heroId: string): void {
   const h = s.heroes[heroId];
   if (!h.captiveOf) return;
-  setFree(s, h);
   h.war = Math.max(1, h.war - 1);
-  const home = homeNation(s, h);
-  if (!home) return exile(s, h);
-  h.location = s.factions[home].capital;
-  log(s, `${h.name} is released and rides home to ${s.provinces[h.location].name}.`);
+  goHome(s, h, 'is released');
 }
 
 /** EXILE: the captive is sent away for good. */
@@ -675,7 +677,10 @@ function checkElimination(s: GameState, f: FactionId) {
     fac.alive = false;
     log(s, `${fac.name} has fallen.`);
     for (const h of Object.values(s.heroes)) {
-      if (h.owner === f) {
+      if (h.owner === f && f === 'shadow' && h.captiveOf) {
+        setFree(s, h);
+        exile(s, h); // a Shadow lord in chains has no one left to serve
+      } else if (h.owner === f) {
         // its captive lords stay captive, now of no nation and easier to win over
         h.owner = 'neutral';
         if (!h.captiveOf) h.location = null;
