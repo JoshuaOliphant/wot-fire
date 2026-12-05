@@ -41,6 +41,11 @@ export function log(s: GameState, msg: string) {
   if (s.log.length > 200) s.log.splice(0, s.log.length - 200);
 }
 
+/** A lord's nation, if it still stands. */
+export const homeNation = (s: GameState, h: Hero): FactionId | null => (h.owner !== 'neutral' && s.factions[h.owner].alive ? h.owner : null);
+/** A lord's nation is gone: they belong to none, or theirs has been wiped from the map. */
+export const nationFallen = (s: GameState, h: Hero) => !homeNation(s, h);
+
 export function ownerName(s: GameState, o: Owner): string {
   return o === 'neutral' ? 'Independent' : s.factions[o].name;
 }
@@ -158,10 +163,11 @@ export function transfer(s: GameState, from: string, to: string, troops: number,
   if (!neighbors(from).includes(to)) return fail('Not adjacent.');
   if (b.owner !== who) return fail('Not your province.');
   troops = Math.max(0, Math.min(troops, a.troops, MAX_TROOPS - b.troops));
+  if (heroId && (s.heroes[heroId]?.location !== from || s.heroes[heroId].captiveOf)) heroId = null;
   if (troops === 0 && !heroId) return fail('Nothing to move.');
   a.troops -= troops;
   b.troops += troops;
-  if (heroId && s.heroes[heroId]?.location === from && !s.heroes[heroId].captiveOf) s.heroes[heroId].location = to;
+  if (heroId) s.heroes[heroId].location = to;
   a.acted = true;
   return ok;
 }
@@ -382,8 +388,9 @@ export function resolveBattle(s: GameState, b: BattleState): void {
     if (fallback && b.defender.troops > 0) {
       s.provinces[fallback].troops = Math.min(MAX_TROOPS, s.provinces[fallback].troops + b.defender.troops);
     }
-    handleBeatenLords(s, to.id, att, fallback);
+    const taken = handleBeatenLords(s, to.id, att, fallback);
     captureProvince(s, b);
+    captorDecides(s, taken);
   } else {
     to.troops = b.defender.troops;
     from.troops = Math.min(MAX_TROOPS, from.troops + b.attacker.troops);
@@ -403,10 +410,12 @@ export function fallBackTargets(s: GameState, provinceId: string): string[] {
 /**
  * What becomes of the lords of a province that falls to `captor`: they ride to `fallback` if
  * there is one, otherwise they are taken captive. The Shadow takes no captives (it exiles them)
- * and only the player may hold a Shadow lord, to exile. An AI captor tries once to win a captive
- * over and otherwise holds them for ransom; the player decides through `pendingCaptives`.
+ * and only the player may hold a Shadow lord, to exile. The player decides through
+ * `pendingCaptives`; an AI captor decides in `captorDecides`, once the province has changed
+ * hands (so a nation that just fell counts as fallen). Returns the AI captor's new captives.
  */
-export function handleBeatenLords(s: GameState, provinceId: string, captor: FactionId, fallback: string | null): void {
+export function handleBeatenLords(s: GameState, provinceId: string, captor: FactionId, fallback: string | null): string[] {
+  const taken: string[] = [];
   for (const h of heroesAt(s, provinceId)) {
     if (fallback) {
       h.location = fallback;
@@ -417,13 +426,25 @@ export function handleBeatenLords(s: GameState, provinceId: string, captor: Fact
       h.location = s.factions[captor].capital;
       const mine = h.owner === s.player ? 'Your lord ' : '';
       log(s, `${mine}${h.name} is taken captive by ${ownerName(s, captor)}.`);
-      if (captor === s.player) {
-        (s.pendingCaptives ??= []).push(h.id);
-      } else if (!recruitCaptive(s, h.id)) {
-        holdForRansom(s, h.id);
-      }
+      if (captor === s.player) (s.pendingCaptives ??= []).push(h.id);
+      else taken.push(h.id);
     }
   }
+  return taken;
+}
+
+/** An AI captor tries once to win each new captive over, and otherwise holds them for ransom. */
+export function captorDecides(s: GameState, ids: string[]): void {
+  for (const id of ids) if (s.heroes[id].captiveOf && !recruitCaptive(s, id)) holdForRansom(s, id);
+}
+
+/** A captive set free by events, not by their captor: home to their capital, or exile if their nation is gone. */
+function goHome(s: GameState, h: Hero) {
+  setFree(s, h);
+  const home = homeNation(s, h);
+  if (!home) return exile(s, h);
+  h.location = s.factions[home].capital;
+  log(s, `${h.name} is freed and rides home to ${s.provinces[h.location].name}.`);
 }
 
 function exile(s: GameState, h: Hero) {
@@ -446,7 +467,7 @@ function setFree(s: GameState, h: Hero) {
 export function recruitChance(s: GameState, heroId: string): number {
   const h = s.heroes[heroId];
   if (!h.captiveOf || h.owner === 'shadow' || h.recruitTried) return 0;
-  const fallen = h.owner === 'neutral' || !s.factions[h.owner].alive;
+  const fallen = nationFallen(s, h);
   return Math.min(0.9, Math.max(0.05, 0.55 - h.war * 0.05 + (fallen ? 0.3 : 0)));
 }
 
@@ -474,8 +495,9 @@ export function releaseCaptive(s: GameState, heroId: string): void {
   if (!h.captiveOf) return;
   setFree(s, h);
   h.war = Math.max(1, h.war - 1);
-  if (h.owner === 'neutral' || !s.factions[h.owner].alive) return exile(s, h);
-  h.location = s.factions[h.owner].capital;
+  const home = homeNation(s, h);
+  if (!home) return exile(s, h);
+  h.location = s.factions[home].capital;
   log(s, `${h.name} is released and rides home to ${s.provinces[h.location].name}.`);
 }
 
@@ -557,8 +579,9 @@ export function yieldProvince(s: GameState, b: BattleState): ActionResult {
   if (!unfought(s, b)) return fail('Too late to yield: the battle has begun.');
   const from = s.provinces[b.to];
   log(s, `${ownerName(s, from.owner)} yields ${from.name} without a fight.`);
-  handleBeatenLords(s, from.id, b.attacker.owner as FactionId, null);
+  const taken = handleBeatenLords(s, from.id, b.attacker.owner as FactionId, null);
   concede(s, b, `${from.name} opens its gates.`);
+  captorDecides(s, taken);
   return ok;
 }
 
@@ -570,11 +593,15 @@ function checkElimination(s: GameState, f: FactionId) {
     log(s, `${fac.name} has fallen.`);
     for (const h of Object.values(s.heroes)) {
       if (h.owner === f) {
-        // its captive lords stay captive, now of no nation
+        // its captive lords stay captive, now of no nation and easier to win over
         h.owner = 'neutral';
         if (!h.captiveOf) h.location = null;
+        else if (h.captiveOf !== s.player && h.recruitTried) {
+          delete h.recruitTried;
+          recruitCaptive(s, h.id);
+        }
       } else if (h.captiveOf === f) {
-        releaseCaptive(s, h.id); // a fallen captor's captives go free
+        goHome(s, h); // a fallen captor's captives go free
       }
     }
   } else if (s.provinces[fac.capital].owner !== f) {

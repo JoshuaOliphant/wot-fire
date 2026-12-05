@@ -35,5 +35,7 @@ season counts with `main`: the Shadow should not steamroll.
 | New game | start screen, pick a nation | the map, the turn feed cycling |
 | Province orders | tap own province on its turn | MARCH, RECRUIT, DEVELOP, FORTIFY, FEAST, ENVOYS, PASS |
 | Battle | MARCH onto an enemy neighbor | battle window with stance buttons |
+| Defense | an AI army marches on a province of yours | defense window: FIGHT, LET CAPTAINS DECIDE, FALL BACK, YIELD |
+| Captives | win a battle against a province whose lords cannot fall back | captive window: RECRUIT, RANSOM, RELEASE, EXILE; capital panel lists HELD lords |
 | Envoys | ENVOYS on the capital's turn | truce offers, White Tower petition |
 | Season report | end of every season | report window with the season's chronicle |

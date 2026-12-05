@@ -8,6 +8,7 @@ import {
   bestHero,
   canWeave,
   captivesAt,
+  captorDecides,
   defendWithCaptains,
   exileCaptive,
   fallBack,
@@ -314,9 +315,13 @@ describe('captives', () => {
   type State = ReturnType<typeof newGame>;
   /** Make the next roll land below (or at and above) `p`. */
   function rig(s: State, p: number, below = true) {
+    rigBetween(s, below ? 0 : p, below ? p : 1);
+  }
+  /** Make the next roll land in [lo, hi). */
+  function rigBetween(s: State, lo: number, hi: number) {
     for (let x = 1; ; x++) {
-      const probe = { rngState: x } as State;
-      if (rand(probe) < p === below) return void (s.rngState = x);
+      const r = rand({ rngState: x } as State);
+      if (r >= lo && r < hi) return void (s.rngState = x);
     }
   }
   /** Andor storms Cairhien, whose only other land is given away: Galldrian has nowhere to fall back. */
@@ -402,8 +407,8 @@ describe('captives', () => {
   it('an AI captor tries once to win the captive over, else holds them for ransom', () => {
     for (const roll of [true, false]) {
       const s = newGame('andor', 8);
-      rig(s, 0.5 - 0.05 * s.heroes.elayne.war, roll); // recruit chance for Elayne (war 3)
-      handleBeatenLords(s, 'baerlon', 'cairhien', null);
+      rig(s, 0.55 - 0.05 * s.heroes.elayne.war, roll); // recruit chance for Elayne (war 3): 40%
+      captorDecides(s, handleBeatenLords(s, 'baerlon', 'cairhien', null));
       const e = s.heroes.elayne;
       if (roll) expect(e).toMatchObject({ owner: 'cairhien', location: 'cairhien', captiveOf: null });
       else expect(e).toMatchObject({ owner: 'andor', captiveOf: 'cairhien', ransomSeasons: 0, location: 'cairhien' });
@@ -436,7 +441,41 @@ describe('captives', () => {
   it('captives go home when their captor falls', () => {
     const s = tearFalls([]);
     expect(s.factions.tear.alive).toBe(false);
-    expect(s.heroes.barthanes).toMatchObject({ captiveOf: null, owner: 'cairhien', location: 'cairhien' });
+    expect(s.heroes.barthanes).toMatchObject({ captiveOf: null, owner: 'cairhien', location: 'cairhien', war: 5 });
+  });
+
+  it('an AI captor that ends a nation recruits its last lord at the fallen-nation odds', () => {
+    const s = newGame('andor', 8);
+    s.provinces.eianrod.owner = 'tear';
+    s.provinces.cairhien.troops = 0;
+    s.provinces.maredo.troops = 250;
+    // Galldrian (war 4): 35% while Cairhien stands, 65% once it has fallen; this roll lands between
+    const b = startMarch(s, 'maredo', 'cairhien', 250, null);
+    if (!isBattle(b)) throw new Error('expected battle');
+    b.over = true;
+    b.result = 'attacker';
+    rigBetween(s, 0.35, 0.65);
+    resolveBattle(s, b);
+    expect(s.factions.cairhien.alive).toBe(false);
+    expect(s.heroes.galldrian).toMatchObject({ owner: 'illian', captiveOf: null });
+  });
+
+  it('when a captive\'s nation falls, an AI captor that was refused tries again', () => {
+    const s = newGame('andor', 8);
+    rig(s, 0.99, false); // Barthanes refuses Tear at first
+    captorDecides(s, handleBeatenLords(s, 'eianrod', 'tear', null));
+    expect(s.heroes.barthanes).toMatchObject({ captiveOf: 'tear', recruitTried: true });
+    s.provinces.eianrod.owner = 'tear';
+    s.provinces.caemlyn.troops = 250;
+    s.provinces.cairhien.troops = 0;
+    const b = startMarch(s, 'caemlyn', 'cairhien', 250, null);
+    if (!isBattle(b)) throw new Error('expected battle');
+    b.over = true;
+    b.result = 'attacker';
+    rigBetween(s, 0.3, 0.6); // 0.55 - 0.25 = 30% before, + 0.3 = 60% now
+    resolveBattle(s, b);
+    expect(s.factions.cairhien.alive).toBe(false);
+    expect(s.heroes.barthanes).toMatchObject({ owner: 'tear', captiveOf: null });
   });
 
   it('a nation that takes the city where its lord is held sets them free', () => {

@@ -20,6 +20,7 @@ import {
   fortify,
   heroesAt,
   holdForRansom,
+  homeNation,
   isBattle,
   isResting,
   isHostile,
@@ -418,7 +419,8 @@ function battleModal(state: GameState, b: BattleState) {
 /** The player's army took a lord captive: decide their fate. */
 function captiveModal(state: GameState, id: string) {
   const h = state.heroes[id];
-  const nation = h.owner === 'neutral' || !state.factions[h.owner].alive ? 'their nation has fallen' : `of ${esc(state.factions[h.owner].name)}`;
+  const home = homeNation(state, h);
+  const nation = home ? `of ${esc(state.factions[home].name)}` : 'their nation has fallen';
   const chance = Math.round(recruitChance(state, id) * 100);
   const shadow = h.owner === 'shadow';
   const opt = (act: string, label: string, note: string, enabled = true) =>
