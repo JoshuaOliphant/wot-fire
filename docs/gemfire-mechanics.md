@@ -81,7 +81,7 @@ Gemfire groups 16 commands into four menus of four [N]. Grouped below by intent.
 | Command | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
 | Ally | Non-aggression pact, Home only, one ally at a time; success tracks relative strength/Fame; AI breaks pacts at will; the tyrant family never allies [T][N]. | C | Truce: capital only, one year, optional gold gift, strength ratio check; the Shadow never parleys. | DONE (ours expires instead of being broken; consider AI betrayal) |
-| Defection | Persuade an enemy vassal to switch sides. If they govern a province, the province, gold and troops come too. Depends mostly on the target's stats plus your Fame; heirs are hardest [T][N]. | C | None. | MISSING (high value, already #2 in design.md) |
+| Defection | Persuade an enemy vassal to switch sides. If they govern a province, the province, gold and troops come too. Depends mostly on the target's stats plus your Fame; heirs are hardest [T][N]. | C | ENVOYS can SWAY any enemy lord at the capital's order for 50 gold. Chance 35% shifted by relative strength (our Fame stand-in) and down 3% per war point, 5 to 60%. The lord comes alone; governors don't bring land yet (that needs lords who govern: section 11 item 3, build order item 4). Rulers, ta'veren, Shadow lords and the lords of a truce partner can't be swayed. | PARTIAL (#9) |
 | Surrender demand | Ask a whole family to submit; almost only works at the very end [T][N]. | C | None. | MISSING (low priority, nice endgame time-saver) |
 | Sabotage | Hit a neighbor: lose 1/5 of troops, loyalty or protection. Success mainly depends on the target lord's **low** Domestic [T]. [N] says it also damages the target's reputation. | C | None. | MISSING |
 | Plunder | Steal 1/5 of a neighbor's gold **and** food; repeatable once it works [T][N]. | C | None. | MISSING |
@@ -123,9 +123,9 @@ Gemfire's signature system: each army is four regular units plus one optional **
 | Mechanic | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
 | Gem guardians | Six collectible wizards plus one stronger dragon held by the tyrant. Strength 110-160, move 2-3, four range shapes [T]. Owning one lets any of your provinces field it [T]. | C | Channelers Weave once per battle (power*4+8 burst). | PARTIAL (deliberately re-themed; see §12) |
-| Cooldown | A guardian rests **3 months** after a battle, **5** if it lost [T][H][N]. Core strategy: strike a rival right after it spent its guardian [T][H]. | C | Weave is per battle, no cooldown across battles. | MISSING (best single idea to borrow) |
+| Cooldown | A guardian rests **3 months** after a battle, **5** if it lost [T][H][N]. Core strategy: strike a rival right after it spent its guardian [T][H]. | C | A lord who Wove sits out the next full season (two if their side lost); the card shows RESTING and the AI strikes provinces whose channeler rests. | DONE (#6) |
 | Attrition | Guardians lose a flat ~10% strength per attack, never die, and flee when low [T][H][N]. | C | Single burst. | PARTIAL |
-| Capture by conquest | Eliminating a family transfers its guardians to you; the win condition doubles as "collect them all" [T][N]. | C | Heroes may swear fealty on capture (40%). | PARTIAL |
+| Capture by conquest | Eliminating a family transfers its guardians to you; the win condition doubles as "collect them all" [T][N]. | C | Captured lords may be recruited (#7); a fallen nation's captives stay captive and are easier to win. | PARTIAL |
 | Hired mercenaries | ~16 types; cost 20-60 gold, strength 100-180, some fly over fences/rivers/trees, some ranged. Bound to one province, moved with Move Troops, quarterly upkeep, desert if unpaid; human mercenaries sometimes desert anyway; some monsters **rampage** and wreck the province [T][H]. Hired units also eat battle food [T]. | C | None. | MISSING (WoT: Ogier stonemasons, Aiel septs, Whitecloak free companies, Tinker caravans as non-combat) |
 | Free event champion | A strong one-battle unit that volunteers after steady development; no upkeep, never deserts, gone after one fight [T][H]. | C | Ta'veren arrive from the Two Rivers each spring. | PARTIAL (ours are permanent heroes) |
 
@@ -135,7 +135,7 @@ Gemfire's signature system: each army is four regular units plus one optional **
 
 | Mechanic | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
-| Defender's choice | When attacked: **Fight, Retreat, or Surrender** before the battle [T][N]. Retreat moves the lord and troops to a neighbor or Home, may get the lord captured [T][N]. | C | Defense is auto-resolved for the player. | MISSING (design.md #1) |
+| Defender's choice | When attacked: **Fight, Retreat, or Surrender** before the battle [T][N]. Retreat moves the lord and troops to a neighbor or Home, may get the lord captured [T][N]. | C | When an AI army marches on the player, the turn stops: FIGHT (player picks the defender's stance each round), LET CAPTAINS DECIDE, FALL BACK (nine tenths of the garrison and every lord to a neighbor of yours) or YIELD. | DONE (#4, #5) |
 | Tactical map | 10x8 grid; attacker starts left, defender right; layout depends on the region [T][N]. | C | Abstract 6-round stance duel. | MISSING (biggest gap; also biggest build) |
 | Four regular units | Troops split evenly into **1 cavalry, 2 infantry, 1 archer**; remainder to cavalry [T][H][N]. | C | One troop number per side. | MISSING (design.md #4) |
 | Movement and range | Cavalry move 3, others 2. Melee hits adjacent; archers hit exactly 2 squares away in a line, over obstacles, and take no counter-damage [T][H]. | C | n/a | MISSING |
@@ -154,9 +154,9 @@ Gemfire's signature system: each army is four regular units plus one optional **
 
 | Mechanic | Gemfire | Conf. | Ours | Status |
 | --- | --- | --- | --- | --- |
-| Capture chance | The losing commander may be captured; near-certain if they had nowhere to retreat; always when a family's last province falls [T]. | C | 40% fealty roll if no fallback, else exile. | PARTIAL |
-| Ransom | For a vassal, the loser's family is offered ransom in gold or (pricier) food; paid ransom goes to the winning province [T][H][N]. | C | None. | MISSING |
-| Recruit / Release / Banish | If unpaid (or a ruler): **Recruit** (much likelier than Defection; recruiting a ruler takes their whole family), **Release** (lowers their Military), **Banish** (gone forever, triggers succession) [T][H][N]. | C | Automatic. | MISSING (design.md #2) |
+| Capture chance | The losing commander may be captured; near-certain if they had nowhere to retreat; always when a family's last province falls [T]. | C | A defending lord with nowhere to fall back is taken captive to the victor's capital (the Shadow exiles instead). | DONE (#7) |
+| Ransom | For a vassal, the loser's family is offered ransom in gold or (pricier) food; paid ransom goes to the winning province [T][H][N]. | C | Each season the captive's nation is offered them for 40 + 10 x war gold: an AI nation pays when it holds the price plus 50, the player gets PAY / REFUSE in the season report; four unpaid seasons and the lord goes home (exile if their nation fell). | DONE (#8) |
+| Recruit / Release / Banish | If unpaid (or a ruler): **Recruit** (much likelier than Defection; recruiting a ruler takes their whole family), **Release** (lowers their Military), **Banish** (gone forever, triggers succession) [T][H][N]. | C | The player picks RECRUIT (chance shown, falls with war, rises once their nation has fallen), RANSOM, RELEASE (war -1) or EXILE; AI captors try to recruit once, else hold for ransom. | DONE (#7) |
 
 ## 8. Events
 
@@ -207,7 +207,7 @@ Good events become more frequent when you Develop and Give Food regularly; Prote
 
 These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
-- **Collectible guardians → bonded channelers and artifacts.** Already started: Weave. A cooldown ("she rests after drawing so deeply") and fatigue per use map cleanly onto saidar/saidin limits.
+- **Collectible guardians → bonded channelers and artifacts.** Weave, with a rest after drawing so deeply (#6). Fatigue per use would map onto saidar/saidin limits too.
 - **Hired 5th units → hired companies.** Aiel septs (no fences stop them? or fast), Ogier (fortify bonus), Seanchan damane (late scenario), Whitecloak free companies, Band-style mercenaries. Trollocs are the Shadow's.
 - **Search items → angreal and ter'angreal**, rare, boosting Power or War.
 - **Regional disasters → the Dark One's touch**: endless summer drought, Blight winters in the Borderlands, Erinin floods.
@@ -215,9 +215,9 @@ These are our own mappings so the borrowed mechanics stay WoT-flavored:
 
 ## 13. Suggested build order (by value per effort)
 
-1. Player chooses to **Fight / Retreat / Surrender** when attacked (design.md #1). Small, closes a visible gap.
-2. **Champion cooldown** across battles (rest seasons after Weaving). Tiny change, adds Gemfire's best strategic window.
-3. **Captives: Ransom / Recruit / Release / Exile** plus **Defection** from the capital (design.md #2).
+1. ~~Player chooses to **Fight / Retreat / Surrender** when attacked~~ (done: #4, #5).
+2. ~~**Champion cooldown** across battles~~ (done: #6).
+3. **Captives: Ransom / Recruit / Release / Exile** (captives and ransom done: #7, #8) plus **Defection** from the capital (design.md #2; lord-only sway done: #9).
 4. **Lord governing stat** + **Change Lord**; Develop and Feast scale with it.
 5. **Food** as a second resource with a harvest, a market, and army rations (design.md #3).
 6. **Events**: seasonal regional disasters, plague, small windfalls; good-event odds rise with development.

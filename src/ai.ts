@@ -9,6 +9,7 @@ import {
   fortify,
   isBattle,
   isHostile,
+  canChannel,
   neighbors,
   petitionTower,
   provincesOf,
@@ -23,7 +24,8 @@ import type { BattleState, FactionId, GameState, Owner, Province } from './types
 /** Rough fighting value of a garrison, counting its commander and walls. */
 function garrisonValue(s: GameState, p: Province, defending: boolean): number {
   const h = bestHero(s, p.id);
-  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && h.power >= 5 ? 0.25 : 0);
+  // a channeler resting after a Weave fights on their war rating alone
+  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && canChannel(s, h) ? 0.25 : 0);
   return p.troops * heroMult * (defending ? 1 + 0.15 * p.defense : 1);
 }
 
@@ -44,10 +46,27 @@ export interface TurnEvent {
   text: string;
   target?: string;
   battle?: BattleState;
+  /** The battle was declared against the player and waits in `GameState.pendingDefense`. */
+  pending?: boolean;
 }
 
-/** One AI-held province takes its turn. */
-export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
+/** How an attack went, for the feed: "Elayne leads 40 from Baerlon against Caralain, and takes it!" */
+export function attackText(s: GameState, b: BattleState): string {
+  const sent = b.sent;
+  const hero = b.attacker.heroId ? s.heroes[b.attacker.heroId] : null;
+  const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${b.attacker.owner === 'shadow' ? 'Trollocs' : 'soldiers'}`;
+  const from = s.provinces[b.from].name;
+  const to = s.provinces[b.to].name;
+  if (!b.over) return `${lead} from ${from} against ${to}!`;
+  const outcome = b.result === 'attacker' ? (b.round === 0 ? 'and takes it unopposed.' : `and takes it!`) : b.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
+  return `${lead} from ${from} against ${to}, ${outcome}`;
+}
+
+/**
+ * One AI-held province takes its turn. With `holdPlayerDefense`, a march on the player's
+ * province is declared but not fought: it waits in `s.pendingDefense` for the player's answer.
+ */
+export function aiProvinceTurn(s: GameState, id: string, opts: { holdPlayerDefense?: boolean } = {}): TurnEvent {
   const p = s.provinces[id];
   const who = p.owner as FactionId;
   const ev = (kind: TurnEvent['kind'], text: string, extra: Partial<TurnEvent> = {}): TurnEvent => ({ province: id, owner: who, kind, text, ...extra });
@@ -82,11 +101,13 @@ export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
     const sent = Math.floor(p.troops * 0.8);
     const res = startMarch(s, id, target.id, sent, hero?.id ?? null);
     if (isBattle(res)) {
+      if (opts.holdPlayerDefense && target.owner === s.player) {
+        s.pendingDefense = res;
+        return ev('attack', attackText(s, res), { target: target.id, battle: res, pending: true });
+      }
       autoBattle(s, res);
       resolveBattle(s, res);
-      const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${who === 'shadow' ? 'Trollocs' : 'soldiers'}`;
-      const outcome = res.result === 'attacker' ? `and takes it!` : res.result === 'retreat' ? 'but falls back.' : 'and is thrown back.';
-      return ev('attack', `${lead} from ${p.name} against ${target.name}, ${outcome}`, { target: target.id, battle: res });
+      return ev('attack', attackText(s, res), { target: target.id, battle: res });
     }
   }
 

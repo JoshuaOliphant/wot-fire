@@ -161,6 +161,16 @@ const HEROES: HeroSeed[] = [
   ['rand', 'Rand', 'The Dragon Reborn', 'neutral', null, 7, 10, ['taveren', 'blademaster']],
 ];
 
+/** Each nation's head. A ruler never answers another nation's envoys. */
+export const RULERS: Record<FactionId, string> = {
+  andor: 'morgase',
+  cairhien: 'galldrian',
+  tear: 'sunamon',
+  illian: 'brend',
+  amadicia: 'niall',
+  shadow: 'baalzamon',
+};
+
 export const TOWER_RECRUITS = ['moiraine', 'lan', 'verin'];
 export const TAVEREN = ['perrin', 'mat', 'rand'];
 
