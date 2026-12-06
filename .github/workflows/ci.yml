@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  # Playwright is not a game dependency (see docs/agents/testing.md); pin it here.
+  PLAYWRIGHT_VERSION: 1.65.2
+
+jobs:
+  verify:
+    name: Verify (tests, types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
+  smoke:
+    name: Smoke (Chromium at 390px)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save "playwright@${PLAYWRIGHT_VERSION}"
+          npx playwright install --with-deps chromium
+      - run: npm run smoke
+
+  balance:
+    name: Balance report (AI-vs-AI sim, 12 seeds)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A report, not a gate: balance shifts are for a human to judge.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Run sim
+        run: |
+          npm run --silent sim 12 | tee sim.txt
+          {
+            echo '### Balance: AI-vs-AI sim, 12 seeds'
+            echo
+            echo '```'
+            cat sim.txt
+            echo '```'
+            echo
+            echo 'Watch for Shadow wins, stalemates (winner `-` at 120 seasons) and big swings in avg seasons.'
+          } >> "$GITHUB_STEP_SUMMARY"
