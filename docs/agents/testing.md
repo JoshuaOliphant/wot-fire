@@ -18,6 +18,10 @@ tests are deterministic. The UI (`src/ui.ts`) has no unit tests: check it in the
 
 Verify command: `npm run verify` runs all three.
 
+CI: `.github/workflows/ci.yml` runs verify, smoke and a 12-seed balance report on every PR to
+`main` and every push to `main`. Verify and smoke gate; the balance report is printed to the run's
+summary and never fails the build.
+
 ## Run
 
 Smoke: `npm run smoke` builds, opens `dist/index.html` in Chromium at phone width (390x844),
