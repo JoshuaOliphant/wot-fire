@@ -27,7 +27,8 @@ Code map:
 | --- | --- |
 | `src/data.ts` | Map (provinces, adjacency), nations, heroes, `newGame()` |
 | `src/rules.ts` | All game rules as pure functions over `GameState`: actions, diplomacy, battle, seasons |
-| `src/ai.ts` | AI turns and `endSeason()` |
+| `src/ai.ts` | How the AI plays one province's turn |
+| `src/turns.ts` | The season's turn order: `next()` says what happens or what the game waits for |
 | `src/voronoi.ts` | Generates the province shapes from their center points |
 | `src/ui.ts` | Rendering (SVG map + panels) and input |
 

@@ -46,7 +46,7 @@ I could not reach a full text of the original instruction manual (the [Scribd co
 | Mechanic | Gemfire | Conf. | Westlands Aflame today | Status |
 | --- | --- | --- | --- | --- |
 | Monthly turns | One action per province per in-game **month**, starting January Year 1 [N][W]. | C | One action per province per **season**. | PARTIAL (deliberate: seasons keep the game short; keep it) |
-| Random province order | Every province gets one turn a month in **random order**; families interleave [N]. | C | Shuffled `turnQueue` each season, interleaved, with live feed (`startSeason`). | DONE |
+| Random province order | Every province gets one turn a month in **random order**; families interleave [N]. | C | Shuffled `turnQueue` each season, interleaved, with live feed (`src/turns.ts`). | DONE |
 | Free actions vs turn-ending actions | View, Change Lord, Entrust, Trade and Transport do **not** end the turn; Attack, Recruit, Move, Hire, Develop, Give Food, diplomacy, Search do [T][H][N]. Sources disagree on Transport ([N] says free, [T] lists it with the domestic commands without saying) and on Search ([T] says it ends the turn, [N] says the info commands are free but Search costs 5 gold). | C1 | Every order ends the province's turn. | MISSING |
 | Harvest month | Gold and food taxes land once a year in **September** [T][H]. | C | Income every season, Autumn x2, Winter x0.5. | PARTIAL (ours is smoother; fine) |
 | Quarterly upkeep | Hired 5th units are paid every three months [T][N]. | C | Winter troop upkeep only. | PARTIAL |

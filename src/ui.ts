@@ -1,4 +1,4 @@
-import { aiProvinceTurn, attackText, finishSeason, nextActor, type TurnEvent } from './ai';
+import { attackText, type TurnEvent } from './ai';
 import { FACTIONS, RULERS, newGame } from './data';
 import { RAMPS, RW, SCALE, buildGrid, paintMap, portrait, soldier, type MapGrid } from './pixel';
 import {
@@ -51,6 +51,7 @@ import {
   type ActionResult,
 } from './rules';
 import { isMuted, play, toggleMute } from './sfx';
+import { dismissReport, next, pass, turnsLeft, type SeasonReport } from './turns';
 import type { BattleState, FactionId, GameState, Hero, Owner, Province, Side, Stance } from './types';
 
 const SAVE_KEY = 'westlands-aflame-save-v1';
@@ -70,8 +71,6 @@ let actor: string | null = null;
 /** What the last AI province did, shown in the feed window. */
 let feed: TurnEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let seasonStart = 0;
-let hitsThisSeason = 0;
 let fast = (() => {
   try {
     return localStorage.getItem('westlands-aflame-fast') === '1';
@@ -263,7 +262,7 @@ function actionButtons(state: GameState, p: Province): string {
 
 function header(state: GameState): string {
   const f = state.factions[state.player];
-  const left = state.turnQueue?.length ?? 0;
+  const left = turnsLeft(state);
   return `<header class="win top">
     <div class="who">${crest(f.id)}<b>${f.name.toUpperCase()}</b></div>
     <div class="date">${season(state).toUpperCase()} ${state.year}</div>
@@ -456,15 +455,6 @@ function captiveModal(state: GameState, id: string) {
     </div></div>`;
 }
 
-/** The season report on screen, kept so paying a ransom can redraw it. */
-let report: { lines: string[]; hits: number } | null = null;
-
-/** Log lines added since `last` was the newest (the log is capped, so indexes shift). */
-function logSince(state: GameState, last: string | undefined): string[] {
-  const i = last === undefined ? -1 : state.log.lastIndexOf(last);
-  return state.log.slice(i + 1);
-}
-
 /** PAY / REFUSE rows for the player's captive lords offered back this season. */
 function ransomRows(state: GameState): string {
   const offers = state.ransomOffers ?? [];
@@ -480,16 +470,16 @@ function ransomRows(state: GameState): string {
     .join('')}</table>`;
 }
 
-function reportModal(state: GameState, lines: string[], hits: number) {
-  report = { lines, hits };
-  const over = state.winner
-    ? `<p class="result">${state.winner === state.player ? 'THE WESTLANDS KNEEL TO YOU. THE WHEEL WEAVES YOUR NAME INTO LEGEND.' : `${esc(state.factions[state.winner].name.toUpperCase())} HAS UNITED THE WESTLANDS.`}</p>`
-    : playerLost(state)
-      ? `<p class="result">YOUR NATION HAS FALLEN. THE WHEEL TURNS ON WITHOUT YOU.</p>`
-      : '';
-  modal = `<div class="win modal" data-report><h2>${season(state).toUpperCase()}, ${state.year} NE</h2>
+/** The season report, or with `ending` the last one: who won, or that the player's nation fell. */
+function reportModal(state: GameState, { lines, attacks }: SeasonReport, ending: { winner: FactionId | null } | null = null) {
+  const over = !ending
+    ? ''
+    : ending.winner
+      ? `<p class="result">${ending.winner === state.player ? 'THE WESTLANDS KNEEL TO YOU. THE WHEEL WEAVES YOUR NAME INTO LEGEND.' : `${esc(state.factions[ending.winner].name.toUpperCase())} HAS UNITED THE WESTLANDS.`}</p>`
+      : `<p class="result">YOUR NATION HAS FALLEN. THE WHEEL TURNS ON WITHOUT YOU.</p>`;
+  modal = `<div class="win modal" ${ending ? 'data-ending' : 'data-report'}><h2>${season(state).toUpperCase()}, ${state.year} NE</h2>
     ${over}
-    ${hits ? `<p><b>${hits}</b> attack${hits > 1 ? 's' : ''} on your lands this season.</p>` : ''}
+    ${attacks ? `<p><b>${attacks}</b> attack${attacks > 1 ? 's' : ''} on your lands this season.</p>` : ''}
     <ol class="blog">${lines.map((l) => `<li>${esc(l)}</li>`).join('') || '<li>A quiet season.</li>'}</ol>
     ${over ? '' : ransomRows(state)}
     <div class="row">${over ? '<button data-act="new">NEW GAME</button>' : ''}<button class="primary" data-act="close">OK</button></div></div>`;
@@ -519,7 +509,7 @@ function startScreen() {
 }
 
 function feedWindow(state: GameState): string {
-  if (state.winner || playerLost(state)) return '';
+  if (state.winner || playerLost(state)) return `<div class="win feed mine" data-act="ending"><span><b>THE GAME IS OVER.</b> Tap for the ending.</span></div>`;
   if (actor && state.provinces[actor].owner === state.player) {
     const p = state.provinces[actor];
     return `<div class="win feed mine" data-act="jump">${crest(p.owner)}<span><b class="blinkt">YOUR TURN</b> ${esc(p.name)}. Choose an order.</span></div>`;
@@ -531,72 +521,72 @@ function feedWindow(state: GameState): string {
 
 // ---------- turn loop ----------
 
-/** Advance the shuffled turn order until it reaches one of the player's provinces. */
+/** Milliseconds the feed shows an AI turn before the next one. */
+function feedDelay(ev: TurnEvent): number {
+  if (ev.pending) return fast ? 300 : 1200; // let the feed show the march, then ask
+  return fast ? 220 : ev.kind === 'attack' ? 1300 : ev.kind === 'rest' ? 450 : 750;
+}
+
+/** Look at a province: select it and pan the map to it. */
+const show = (provinceId: string | null) => (selected = centerOn = provinceId);
+
+/** Ask the turn order what comes next and put it on screen; AI turns keep it running. */
 function run() {
   clearTimeout(timer);
-  if (!s || s.winner || playerLost(s) || battle || modal) return render();
+  if (!s || battle || modal) return render();
   const st = s;
-  const captive = st.pendingCaptives?.[0];
-  if (captive) {
-    selected = centerOn = st.heroes[captive].location;
-    captiveModal(st, captive);
-    return render();
+  const n = next(st);
+  switch (n.kind) {
+    case 'aiTurn':
+      actor = n.event.province;
+      feed = n.event;
+      show(actor);
+      if (n.event.kind === 'attack' && !n.event.pending) play('hit');
+      timer = setTimeout(run, feedDelay(n.event));
+      break;
+    case 'order':
+      actor = n.province;
+      feed = null;
+      marching = false;
+      show(actor);
+      play('select');
+      break;
+    case 'defense':
+      show(n.battle.to);
+      if (n.battle.round > 0) {
+        battle = n.battle; // a defense the player was already fighting resumes where it stood
+        battleModal(st, battle);
+      } else defenseModal(st, n.battle);
+      play('march');
+      break;
+    case 'captive':
+      show(st.heroes[n.lord].location);
+      captiveModal(st, n.lord);
+      break;
+    case 'report':
+      actor = null;
+      feed = null;
+      reportModal(st, n.report);
+      play('season');
+      break;
+    case 'over':
+      actor = null;
+      feed = null;
+      reportModal(st, n.report, n);
+      play(n.winner === st.player ? 'victory' : 'defeat');
+      break;
   }
-  if (st.pendingDefense) {
-    // an attack on the player is waiting (also after a reload): nothing moves until it is answered
-    const b = st.pendingDefense;
-    selected = centerOn = b.to;
-    if (b.round > 0) {
-      battle = b; // a defense the player was already fighting resumes where it stood
-      battleModal(st, b);
-    } else defenseModal(st, b);
-    play('march');
-    return render();
-  }
-  const id = nextActor(st);
-  if (!id) {
-    // the season is over: income, spawns, the Pattern, then a fresh shuffle
-    const hits = hitsThisSeason;
-    finishSeason(st);
-    reportModal(st, st.log.slice(seasonStart), hits);
-    seasonStart = st.log.length;
-    hitsThisSeason = 0;
-    actor = null;
-    feed = null;
-    play(st.winner ? (st.winner === st.player ? 'victory' : 'defeat') : 'season');
-    save();
-    return render();
-  }
-  const p = st.provinces[id];
-  if (p.owner === st.player) {
-    st.turnQueue!.unshift(id); // keep it queued so a reload resumes on this turn
-    actor = id;
-    selected = id;
-    centerOn = id;
-    marching = false;
-    feed = null;
-    play('select');
-    save();
-    return render();
-  }
-  actor = id;
-  const ev = aiProvinceTurn(st, id, { holdPlayerDefense: true });
-  feed = ev;
-  selected = id;
-  centerOn = id;
-  const hitsMe = ev.battle && (ev.battle.defender.owner === st.player);
-  if (hitsMe) hitsThisSeason += 1;
-  if (ev.pending) {
-    save();
-    render();
-    timer = setTimeout(run, fast ? 300 : 1200); // let the feed show the march, then ask
-    return;
-  }
-  if (ev.kind === 'attack') play(hitsMe ? 'march' : 'hit');
   save();
   render();
-  const delay = fast ? 220 : hitsMe ? 2200 : ev.kind === 'attack' ? 1300 : ev.kind === 'rest' ? 450 : 750;
-  timer = setTimeout(run, delay);
+}
+
+/** Close the window on screen. Closing a season report starts the season. */
+function closeModal() {
+  if (s && modal.includes('data-report')) {
+    dismissReport(s);
+    timer = setTimeout(run, 300);
+  }
+  modal = '';
 }
 
 /** A defense was applied to the map: show how it went and hand control back to the turn order. */
@@ -606,18 +596,12 @@ function afterDefense(st: GameState, b: BattleState, delay: number) {
   feed = { province: b.from, owner: b.attacker.owner, kind: 'attack', text: attackText(st, b), target: b.to, battle: b };
   selected = centerOn = b.to;
   modal = '';
-  if (st.winner) reportModal(st, [], 0);
   actor = null;
   timer = setTimeout(run, delay);
 }
 
 /** The player's province finished its turn; hand control back to the turn order. */
 function playerDone() {
-  if (actor && s) {
-    s.provinces[actor].acted = true;
-    const q = s.turnQueue;
-    if (q && q[0] === actor) q.shift();
-  }
   actor = null;
   timer = setTimeout(run, 500);
 }
@@ -659,8 +643,6 @@ function begin(state: GameState) {
   grid = buildGrid(state);
   selected = state.factions[state.player].capital;
   centerOn = selected;
-  seasonStart = state.log.length;
-  hitsThisSeason = 0;
   actor = null;
   feed = null;
   timer = setTimeout(run, 600);
@@ -718,6 +700,7 @@ function onClick(e: MouseEvent) {
     }
     case 'pass':
       if (!actor) break;
+      pass(st, actor);
       play('select');
       playerDone();
       break;
@@ -826,7 +809,6 @@ function onClick(e: MouseEvent) {
         battle = null;
       }
       modal = '';
-      if (st.winner) reportModal(st, [], 0);
       play('confirm');
       playerDone();
       break;
@@ -865,21 +847,17 @@ function onClick(e: MouseEvent) {
     case 'ransom-refuse': {
       const id = actEl!.dataset.id!;
       if (act === 'ransom-pay') {
-        const last = st.log[st.log.length - 1];
         const r = payRansom(st, id);
         flash(r);
-        if (r.ok) {
-          toast = `${st.heroes[id].name} is home.`;
-          if (report && modal.includes('data-report')) {
-            report.lines = [...report.lines, ...logSince(st, last)];
-            seasonStart = st.log.length; // already shown in this report
-          }
-        }
+        if (r.ok) toast = `${st.heroes[id].name} is home.`;
       } else {
         refuseRansom(st, id);
         play('select');
       }
-      if (report && modal.includes('data-report')) reportModal(st, report.lines, report.hits);
+      if (modal.includes('data-report')) {
+        const n = next(st); // still the report, now without this offer
+        if (n.kind === 'report') reportModal(st, n.report);
+      }
       break;
     }
     case 'fallback':
@@ -918,13 +896,12 @@ function onClick(e: MouseEvent) {
       afterDefense(st, b, 900);
       break;
     }
-    case 'close': {
-      const wasReport = modal.includes('data-report');
-      modal = '';
+    case 'close':
+      closeModal();
       play('select');
-      if (wasReport) timer = setTimeout(run, 300);
       break;
-    }
+    case 'ending':
+      return run();
     case 'new':
       clearTimeout(timer);
       actor = null;
@@ -949,8 +926,7 @@ export function mount(el: HTMLElement) {
   root.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !battle && !s?.pendingDefense && !s?.pendingCaptives?.length) {
-      if (modal.includes('data-report')) timer = setTimeout(run, 300);
-      modal = '';
+      closeModal();
       marching = false;
       render();
     }

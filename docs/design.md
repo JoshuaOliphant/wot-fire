@@ -17,7 +17,7 @@ Goal for this slice: prove the loop is fun in about ten minutes of play. Everyth
    A province captured earlier in the season loses its turn.
 4. **The calendar turns.** Income (Autumn pays double, Winter half), winter upkeep, loyalty drift, revolts below 15 loyalty, Trolloc spawns in the Blight, and the ta'veren check. A season report lists what happened.
 
-The turn order is saved, so reloading mid-season resumes on the same turn.
+The turn order is saved, so reloading mid-season resumes on the same turn, and an unread season report or an unanswered attack comes back. `next()` in `src/turns.ts` decides what comes next for the UI, the sim and the tests alike.
 
 Win by holding all five national capitals (Caemlyn, Cairhien, Tear, Illian, Amador) or 14 of the 19 provinces. Lose when you hold nothing.
 
