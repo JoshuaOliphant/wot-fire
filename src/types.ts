@@ -75,12 +75,18 @@ export interface GameState {
   taverenRevealed: number;
   /** Provinces still to act this season, in shuffled order. */
   turnQueue?: string[];
-  /** An AI army declared against the player and waiting for the player's answer; no round fought yet. */
+  /** An AI army declared against the player and waiting for the player's answer. */
   pendingDefense?: BattleState;
   /** Lords the player's army took captive, awaiting the player's decision. */
   pendingCaptives?: string[];
   /** The player's captive lords offered back for ransom this season; cleared at the next season turn. */
   ransomOffers?: string[];
+  /** Chronicle lines since the last season report was dismissed. */
+  seasonLines?: string[];
+  /** AI marches on the player since the last season report was dismissed. */
+  attacksOnPlayer?: number;
+  /** The season has turned and its report has not been dismissed yet. */
+  reportDue?: boolean;
 }
 
 export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';

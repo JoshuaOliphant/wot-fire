@@ -1,6 +1,5 @@
 import {
   COSTS,
-  advanceSeason,
   autoBattle,
   bestHero,
   canAct,
@@ -12,7 +11,6 @@ import {
   canChannel,
   neighbors,
   petitionTower,
-  provincesOf,
   rand,
   recruit,
   resolveBattle,
@@ -27,15 +25,6 @@ function garrisonValue(s: GameState, p: Province, defending: boolean): number {
   // a channeler resting after a Weave fights on their war rating alone
   const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && canChannel(s, h) ? 0.25 : 0);
   return p.troops * heroMult * (defending ? 1 + 0.15 * p.defense : 1);
-}
-
-export function shuffle<T>(s: GameState, xs: T[]): T[] {
-  const a = [...xs];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rand(s) * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
 }
 
 /** What one province did on its turn, for the on-screen feed. */
@@ -63,10 +52,10 @@ export function attackText(s: GameState, b: BattleState): string {
 }
 
 /**
- * One AI-held province takes its turn. With `holdPlayerDefense`, a march on the player's
- * province is declared but not fought: it waits in `s.pendingDefense` for the player's answer.
+ * One province takes its turn as the AI would play it. A march on the player's province is
+ * declared but not fought: it waits in `s.pendingDefense` for the player's answer.
  */
-export function aiProvinceTurn(s: GameState, id: string, opts: { holdPlayerDefense?: boolean } = {}): TurnEvent {
+export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
   const p = s.provinces[id];
   const who = p.owner as FactionId;
   const ev = (kind: TurnEvent['kind'], text: string, extra: Partial<TurnEvent> = {}): TurnEvent => ({ province: id, owner: who, kind, text, ...extra });
@@ -101,7 +90,7 @@ export function aiProvinceTurn(s: GameState, id: string, opts: { holdPlayerDefen
     const sent = Math.floor(p.troops * 0.8);
     const res = startMarch(s, id, target.id, sent, hero?.id ?? null);
     if (isBattle(res)) {
-      if (opts.holdPlayerDefense && target.owner === s.player) {
+      if (target.owner === s.player) {
         s.pendingDefense = res;
         return ev('attack', attackText(s, res), { target: target.id, battle: res, pending: true });
       }
@@ -145,56 +134,4 @@ function pushToFront(s: GameState, who: FactionId, p: Province): string | null {
     .sort((a, b) => a.troops - b.troops);
   if (!front.length) return null;
   return transfer(s, p.id, front[0].id, Math.floor(p.troops * 0.7), null).ok ? front[0].id : null;
-}
-
-// ---------- the season's turn order ----------
-
-/** Shuffle every ruled province into this season's turn order. */
-export function startSeason(s: GameState) {
-  s.turnQueue = shuffle(
-    s,
-    Object.values(s.provinces)
-      .filter((p) => p.owner !== 'neutral')
-      .map((p) => p.id),
-  );
-}
-
-/**
- * The next province whose turn it is, or null when the season is over. Provinces that
- * changed hands this season (and so already "acted") or fell to rebels are skipped.
- */
-export function nextActor(s: GameState): string | null {
-  if (!s.turnQueue) startSeason(s);
-  while (s.turnQueue!.length) {
-    const id = s.turnQueue!.shift()!;
-    const p = s.provinces[id];
-    if (p.owner !== 'neutral' && !p.acted && s.factions[p.owner].alive) return id;
-  }
-  return null;
-}
-
-/** Close the season and shuffle the next one. */
-export function finishSeason(s: GameState) {
-  if (!s.winner) advanceSeason(s);
-  startSeason(s);
-}
-
-/** Every AI province of one faction takes its turn (used by tests and simulations). */
-export function aiTakeTurn(s: GameState, who: FactionId): TurnEvent[] {
-  return shuffle(s, provincesOf(s, who))
-    .filter((p) => !s.winner && canAct(s, p.id, who))
-    .map((p) => aiProvinceTurn(s, p.id));
-}
-
-/**
- * Run the rest of the season with the AI on every non-player province, then advance.
- * The UI runs the same queue one step at a time instead.
- */
-export function endSeason(s: GameState): TurnEvent[] {
-  const events: TurnEvent[] = [];
-  for (let id = nextActor(s); id && !s.winner; id = nextActor(s)) {
-    if (s.provinces[id].owner !== s.player) events.push(aiProvinceTurn(s, id));
-  }
-  finishSeason(s);
-  return events;
 }

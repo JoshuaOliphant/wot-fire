@@ -25,7 +25,8 @@ summary and never fails the build.
 ## Run
 
 Smoke: `npm run smoke` builds, opens `dist/index.html` in Chromium at phone width (390x844),
-starts a game as Andor and waits for the player's first turn. Needs Playwright installed globally
+starts a game as Andor and waits for the player's first turn, then loads a save whose nation has
+fallen and starts a new game from the end screen. Needs Playwright installed globally
 (`npm i -g playwright`).
 
 ## Balance
@@ -43,4 +44,5 @@ season counts with `main`: the Shadow should not steamroll.
 | Defense | an AI army marches on a province of yours | defense window: FIGHT, LET CAPTAINS DECIDE, FALL BACK, YIELD |
 | Captives | win a battle against a province whose lords cannot fall back | captive window: RECRUIT, RANSOM, RELEASE, EXILE; capital panel lists HELD lords |
 | Envoys | ENVOYS on the capital's turn | truce offers, SWAY A LORD (chance per enemy lord, 50 gold), White Tower petition |
+| End of the game | a nation wins, or yours loses its last province | the ending window with NEW GAME; after OK, a bar that reopens it |
 | Season report | end of every season | report window with the season's chronicle, and PAY / REFUSE for your lords held for ransom |

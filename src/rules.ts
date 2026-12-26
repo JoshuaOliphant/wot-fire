@@ -37,7 +37,9 @@ export const RECRUIT_AMOUNT = 25;
 export const MAX_TROOPS = 250;
 
 export function log(s: GameState, msg: string) {
-  s.log.push(`[${season(s).slice(0, 2)} ${s.year}] ${msg}`);
+  const line = `[${season(s).slice(0, 2)} ${s.year}] ${msg}`;
+  s.log.push(line);
+  (s.seasonLines ??= []).push(line); // kept apart from the log, which is capped
   if (s.log.length > 200) s.log.splice(0, s.log.length - 200);
 }
 

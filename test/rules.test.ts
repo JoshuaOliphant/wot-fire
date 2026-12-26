@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ADJ, newGame } from '../src/data';
-import { aiProvinceTurn, aiTakeTurn, endSeason, nextActor, startSeason } from '../src/ai';
+import { step } from '../scripts/autopilot';
+import { aiProvinceTurn } from '../src/ai';
 import {
   advanceSeason,
   autoBattle,
@@ -39,6 +40,7 @@ import {
   swayLord,
   yieldProvince,
 } from '../src/rules';
+import { dismissReport, next, pass, turnsLeft } from '../src/turns';
 
 describe('map', () => {
   it('has symmetric adjacency and every province is reachable', () => {
@@ -167,7 +169,7 @@ describe('channelers rest', () => {
     for (const h of Object.values(old.heroes) as { restUntil?: number }[]) delete h.restUntil;
     expect(Object.values(old.heroes).some((h) => isResting(old, h as never))).toBe(false);
     const before = seasonNumber(old);
-    endSeason(old); // the game carries on
+    playSeason(old); // the game carries on
     expect(seasonNumber(old)).toBe(before + 1);
   });
 
@@ -211,7 +213,7 @@ describe('defense', () => {
 
   it('an AI march on the player waits for an answer, and survives a reload', () => {
     const s = underAttack();
-    const ev = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
+    const ev = aiProvinceTurn(s, 'cairhien');
     expect(ev.pending).toBe(true);
     expect(ev.target).toBe('caemlyn');
     const b = s.pendingDefense!;
@@ -228,17 +230,9 @@ describe('defense', () => {
     expect(reloaded.provinces.caemlyn.troops).toBe(5);
   });
 
-  it('without the hold, an AI march on the player resolves on the spot', () => {
-    const s = underAttack();
-    const ev = aiProvinceTurn(s, 'cairhien');
-    expect(ev.pending).toBeUndefined();
-    expect(s.pendingDefense).toBeUndefined();
-    expect(ev.battle!.over).toBe(true);
-  });
-
   it('letting the captains decide fights it out and applies it', () => {
     const s = underAttack();
-    aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
+    aiProvinceTurn(s, 'cairhien');
     const b = defendWithCaptains(s)!;
     expect(b.over).toBe(true);
     expect(s.pendingDefense).toBeUndefined();
@@ -247,7 +241,7 @@ describe('defense', () => {
 
   it('when the player defends, their stance is the defender\'s', () => {
     const s = underAttack();
-    aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true });
+    aiProvinceTurn(s, 'cairhien');
     const b = s.pendingDefense!;
     playRound(s, b, 'defender', 'hold');
     const midFight = JSON.parse(JSON.stringify(s)); // a reload mid-battle resumes it, it does not replay it
@@ -266,7 +260,7 @@ describe('defense', () => {
     s.provinces.caemlyn.troops = 39;
     s.provinces.whitebridge.troops = 30;
     s.heroes.elayne.location = 'caemlyn';
-    const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
+    const b = aiProvinceTurn(s, 'cairhien').battle!;
     expect(b.to).toBe('caemlyn');
     expect(fallBackTargets(s, 'caemlyn').sort()).toEqual(['whitebridge']);
     expect(fallBack(s, b, 'cairhien').ok).toBe(false); // not the player's
@@ -288,7 +282,7 @@ describe('defense', () => {
     s.provinces.caemlyn.troops = 60;
     s.provinces.cairhien.troops = 250;
     s.provinces.whitebridge.troops = 200;
-    const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
+    const b = aiProvinceTurn(s, 'cairhien').battle!;
     expect(b.to).toBe('caemlyn');
     expect(fallBackGain(s, 'caemlyn', 'whitebridge')).toBe(50);
     fallBack(s, b, 'whitebridge');
@@ -304,7 +298,7 @@ describe('defense', () => {
   it('yielding disbands the garrison and its lords have nowhere to go', () => {
     const s = underAttack();
     s.provinces.whitebridge.troops = 30;
-    const b = aiProvinceTurn(s, 'cairhien', { holdPlayerDefense: true }).battle!;
+    const b = aiProvinceTurn(s, 'cairhien').battle!;
     expect(yieldProvince(s, b).ok).toBe(true);
     expect(s.provinces.caemlyn).toMatchObject({ owner: 'cairhien', troops: b.attacker.troops });
     expect(s.provinces.whitebridge.troops).toBe(30); // nobody escapes to the neighbor
@@ -689,20 +683,113 @@ describe('diplomacy and the Pattern', () => {
 });
 
 describe('turn order', () => {
-  it('shuffles every ruled province once per season and skips ones that already acted', () => {
+  type State = ReturnType<typeof newGame>;
+  /** Only the player's Caemlyn is left to Andor, and Cairhien is about to march on it. */
+  function lastStand() {
+    const s = newGame('andor', 11);
+    s.seasonIndex = 2;
+    for (const p of Object.values(s.provinces)) if (p.owner === 'andor' && p.id !== 'caemlyn') p.owner = 'cairhien';
+    s.provinces.cairhien.troops = 250;
+    s.provinces.caemlyn.troops = 5;
+    s.provinces.maredo.troops = 250; // so Caemlyn is Cairhien's softest neighbor
+    s.turnQueue = ['cairhien'];
+    return s;
+  }
+  /** Nothing is left to do this season. */
+  function seasonOver(s: State) {
+    for (const p of Object.values(s.provinces)) p.acted = true;
+    return s;
+  }
+
+  it('gives every ruled province one turn a season and skips ones that already acted', () => {
     const s = newGame('andor', 9);
-    startSeason(s);
-    const ruled = Object.values(s.provinces).filter((p) => p.owner !== 'neutral').map((p) => p.id).sort();
-    expect([...s.turnQueue!].sort()).toEqual(ruled);
+    const ruled = Object.values(s.provinces).filter((p) => p.owner !== 'neutral').map((p) => p.id);
     s.provinces.caemlyn.acted = true;
     const seen: string[] = [];
-    for (let id = nextActor(s); id; id = nextActor(s)) {
-      seen.push(id);
-      if (s.provinces[id].owner !== 'andor') aiProvinceTurn(s, id);
-      else s.provinces[id].acted = true;
+    for (let n = step(s); n.kind !== 'report'; n = step(s)) {
+      if (n.kind === 'aiTurn') seen.push(n.event.province);
+      if (n.kind === 'order') seen.push(n.province);
     }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(ruled).toEqual(expect.arrayContaining(seen));
     expect(seen).not.toContain('caemlyn');
     expect(seen.length).toBeGreaterThan(10);
+  });
+
+  it('waits on the player\'s province until it has acted', () => {
+    const s = newGame('andor', 9);
+    s.turnQueue = ['caemlyn', 'baerlon'];
+    expect(next(s)).toEqual({ kind: 'order', province: 'caemlyn' });
+    expect(next(s)).toEqual({ kind: 'order', province: 'caemlyn' });
+    expect(turnsLeft(s)).toBe(2);
+    recruit(s, 'caemlyn');
+    expect(turnsLeft(s)).toBe(1);
+    expect(next(s)).toEqual({ kind: 'order', province: 'baerlon' });
+    pass(s, 'baerlon');
+    expect(next(s).kind).toBe('report');
+  });
+
+  it('shows an AI march on the player, then waits for the defense', () => {
+    const s = lastStand();
+    expect(next(s)).toMatchObject({ kind: 'aiTurn', event: { pending: true, target: 'caemlyn' } });
+    expect(next(s)).toEqual({ kind: 'defense', battle: s.pendingDefense });
+    defendWithCaptains(s);
+    expect(next(s).kind).not.toBe('defense');
+  });
+
+  it('the game is over when the player loses their last province', () => {
+    const s = lastStand();
+    next(s);
+    yieldProvince(s, s.pendingDefense!);
+    expect(next(s)).toMatchObject({ kind: 'over', winner: null, report: { attacks: 1 } });
+    expect(next(s).kind).toBe('over');
+  });
+
+  it('the game is over when an AI nation wins on its own turn', () => {
+    const s = newGame('andor', 11);
+    for (const c of ['caemlyn', 'cairhien', 'illian', 'amador', 'haddon']) s.provinces[c].owner = 'illian';
+    s.factions.andor.capital = 'baerlon';
+    Object.assign(s.provinces.tear, { troops: 1, defense: 0 });
+    s.provinces.haddon.troops = 250;
+    s.provinces.godan.troops = 250;
+    s.turnQueue = ['haddon'];
+    expect(next(s)).toMatchObject({ kind: 'aiTurn', event: { target: 'tear' } });
+    expect(next(s)).toMatchObject({ kind: 'over', winner: 'illian' });
+  });
+
+  it('reports the season\'s events even when the chronicle is full, until dismissed', () => {
+    const s = seasonOver(newGame('andor', 11));
+    while (s.log.length < 200) s.log.push('old news');
+    s.provinces.lugard.loyalty = 5;
+    const n = next(s);
+    if (n.kind !== 'report') throw new Error('expected a report');
+    expect(n.report.lines).toEqual([expect.stringContaining('Lugard rises against Illian')]);
+    expect(next(s)).toEqual(n);
+    dismissReport(s);
+    expect(next(s).kind).not.toBe('report');
+    expect(s.seasonLines!.join()).not.toContain('Lugard rises');
+  });
+
+  it('a ransom paid while the report is open joins it', () => {
+    const s = newGame('andor', 8);
+    handleBeatenLords(s, 'baerlon', 'cairhien', null);
+    holdForRansom(s, 'elayne');
+    s.factions.andor.gold = 1000;
+    expect(next(seasonOver(s)).kind).toBe('report');
+    payRansom(s, 'elayne');
+    expect(next(s)).toMatchObject({ kind: 'report', report: { lines: expect.arrayContaining([expect.stringContaining('to ransom Elayne')]) } });
+  });
+
+  it('saving and reloading at every step changes nothing', () => {
+    const play = (reload: boolean) => {
+      let s = newGame('andor', 3);
+      for (let i = 0; i < 400; i++) {
+        step(s);
+        if (reload) s = JSON.parse(JSON.stringify(s));
+      }
+      return JSON.parse(JSON.stringify(s));
+    };
+    expect(play(true)).toEqual(play(false));
   });
 
   it('describes what each AI province did', () => {
@@ -718,8 +805,7 @@ describe('simulation', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const s = newGame('andor', seed);
       for (let i = 0; i < 60 && !s.winner; i++) {
-        aiTakeTurn(s, 'andor'); // let the AI drive the player's side too
-        endSeason(s);
+        playSeason(s);
         for (const p of Object.values(s.provinces)) {
           expect(p.troops).toBeGreaterThanOrEqual(0);
           expect(Number.isFinite(p.troops)).toBe(true);
@@ -733,6 +819,11 @@ describe('simulation', () => {
     }
   });
 });
+
+/** Play to the end of the season, the AI answering for the player too. */
+function playSeason(s: ReturnType<typeof newGame>) {
+  while (!s.winner && step(s).kind !== 'report');
+}
 
 function newGameWithTruce() {
   const s = newGame('andor', 2);
