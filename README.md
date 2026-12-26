@@ -25,7 +25,9 @@ Code map:
 
 | File | What it owns |
 | --- | --- |
-| `src/data.ts` | Map (provinces, adjacency), nations, heroes, `newGame()` |
+| `src/setting.ts` | The setting: who and what plays each role in the rules, and every word of this world the player reads |
+| `src/data.ts` | The map (provinces, adjacency), nations and lords, `newGame()` |
+| `src/looks.ts` | Nation colors and one portrait recipe per lord |
 | `src/rules.ts` | All game rules as pure functions over `GameState`: actions, diplomacy, battle, seasons |
 | `src/ai.ts` | How the AI plays one province's turn |
 | `src/turns.ts` | The season's turn order: `next()` says what happens or what the game waits for |

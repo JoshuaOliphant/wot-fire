@@ -1,4 +1,6 @@
-export type FactionId = 'andor' | 'cairhien' | 'tear' | 'illian' | 'amadicia' | 'shadow';
+import type { FactionId } from './setting';
+
+export type { FactionId };
 export type Owner = FactionId | 'neutral';
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
@@ -6,11 +8,11 @@ export type Season = (typeof SEASONS)[number];
 
 /** Special abilities a hero brings to battle. */
 export type Trait =
-  | 'taveren' // the Pattern bends: rerolls bad luck, +15% damage
-  | 'fear' // Myrddraal gaze: enemy deals 15% less damage
-  | 'questioner' // enemy channelers cannot Weave in this battle
-  | 'warder' // a Warder's blade: +20% damage
-  | 'blademaster'; // +10% damage, takes 10% less
+  | 'fated' // rerolls bad luck, +15% damage
+  | 'fear' // enemy deals 15% less damage
+  | 'silencer' // enemy lords cannot burst in this battle
+  | 'guardian' // +20% damage
+  | 'master'; // +10% damage, takes 10% less
 
 export interface Hero {
   id: string;
@@ -20,9 +22,9 @@ export interface Hero {
   /** Province the hero is stationed in, or null if not yet on the map. */
   location: string | null;
   war: number; // 1..10, scales army damage
-  power: number; // 0..10, 5+ can Weave in battle
+  power: number; // 0..10, 5+ can burst in battle: one heavy strike, then a rest
   traits: Trait[];
-  /** First season number (see `seasonNumber`) the lord may Weave again; missing means rested. */
+  /** First season number (see `seasonNumber`) the lord may burst again; missing means rested. */
   restUntil?: number;
   /** The nation holding this lord captive at its capital (`location`); `owner` stays their nation. */
   captiveOf?: FactionId | null;
@@ -30,7 +32,7 @@ export interface Hero {
   ransomSeasons?: number;
   /** The captor already tried to win this captive over and was refused. */
   recruitTried?: boolean;
-  /** Sent away for good: the Tower will not send them again. */
+  /** Sent away for good: the conclave will not send them again. */
   exiled?: boolean;
 }
 
@@ -71,8 +73,8 @@ export interface GameState {
   truces: Record<string, number>;
   log: string[];
   winner: FactionId | null;
-  towerPetitions: number;
-  taverenRevealed: number;
+  petitions: number;
+  fatedRevealed: number;
   /** Provinces still to act this season, in shuffled order. */
   turnQueue?: string[];
   /** An AI army declared against the player and waiting for the player's answer. */
@@ -89,7 +91,7 @@ export interface GameState {
   reportDue?: boolean;
 }
 
-export type Stance = 'charge' | 'hold' | 'weave' | 'retreat';
+export type Stance = 'charge' | 'hold' | 'burst' | 'retreat';
 export type Side = 'attacker' | 'defender';
 
 export interface ArmySide {
@@ -97,7 +99,7 @@ export interface ArmySide {
   troops: number;
   heroId: string | null;
   defense: number; // only meaningful for defender
-  weaveUsed: boolean;
+  burstUsed: boolean;
 }
 
 export interface BattleState {

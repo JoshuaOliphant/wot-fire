@@ -168,9 +168,9 @@ aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-
 .troop-grid.right { justify-content: flex-end; }
 .troop-grid img { width: 24px; height: 24px; }
 .fx-hit .troop-grid { animation: shake .25s steps(3) 1; }
-.fx-weave { animation: weave .5s steps(4) 1; }
+.fx-burst { animation: burst .5s steps(4) 1; }
 @keyframes shake { 33% { transform: translateX(-3px); } 66% { transform: translateX(3px); } }
-@keyframes weave { 0%, 50% { background: #f8f8ff; } 25%, 75% { background: #a0e0ff; } }
+@keyframes burst { 0%, 50% { background: #f8f8ff; } 25%, 75% { background: #a0e0ff; } }
 .stances { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 
@@ -193,7 +193,7 @@ aside { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-
 .fine { margin-top: 28px; font-size: 17px; color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ready, .blink-ready, .fx-hit .troop-grid, .fx-weave { animation: none; }
+  .ready, .blink-ready, .fx-hit .troop-grid, .fx-burst { animation: none; }
 }
 
 @media (max-width: 860px) {

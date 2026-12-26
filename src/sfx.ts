@@ -1,7 +1,9 @@
+import { STORAGE_PREFIX } from './setting';
+
 /** Tiny square-wave sound effects in the spirit of a 16-bit sound chip. */
 let ctx: AudioContext | null = null;
 let muted = false;
-const KEY = 'westlands-aflame-muted';
+const KEY = `${STORAGE_PREFIX}-muted`;
 
 try {
   muted = localStorage.getItem(KEY) === '1';
@@ -64,7 +66,7 @@ function noiseBurst(start: number, dur: number, vol = 0.08) {
 
 const N = { C5: 523, D5: 587, E5: 659, G5: 784, A5: 880, C6: 1047, E6: 1319, G4: 392, C4: 262, E4: 330 };
 
-export type Sfx = 'select' | 'confirm' | 'error' | 'march' | 'hit' | 'weave' | 'victory' | 'defeat' | 'season';
+export type Sfx = 'select' | 'confirm' | 'error' | 'march' | 'hit' | 'burst' | 'victory' | 'defeat' | 'season';
 
 export function play(s: Sfx) {
   if (muted) return;
@@ -86,7 +88,7 @@ export function play(s: Sfx) {
       noiseBurst(0, 0.12, 0.1);
       tone(N.C4, 0, 0.1, 'triangle', 0.08);
       break;
-    case 'weave':
+    case 'burst':
       [N.C5, N.E5, N.G5, N.C6, N.E6].forEach((f, i) => tone(f, i * 0.04, 0.12, 'square', 0.05));
       noiseBurst(0.22, 0.3, 0.07);
       break;
