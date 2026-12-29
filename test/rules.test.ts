@@ -7,7 +7,7 @@ import {
   autoBattle,
   battleRound,
   bestHero,
-  canWeave,
+  canBurst,
   captivesAt,
   captorDecides,
   defendWithCaptains,
@@ -30,7 +30,7 @@ import {
   releaseCaptive,
   seasonNumber,
   playRound,
-  petitionTower,
+  petitionConclave,
   proposeTruce,
   recruit,
   resolveBattle,
@@ -97,17 +97,17 @@ describe('battle', () => {
     s.provinces.baerlon.troops = 60;
     const b = startMarch(s, 'baerlon', 'caralain', 60, 'elayne');
     if (!isBattle(b)) throw new Error('expected battle');
-    expect(canWeave(s, b.attacker, b.defender)).toBe(true);
-    battleRound(s, b, 'weave', 'hold');
-    expect(b.attacker.weaveUsed).toBe(true);
-    expect(canWeave(s, b.attacker, b.defender)).toBe(false);
+    expect(canBurst(s, b.attacker, b.defender)).toBe(true);
+    battleRound(s, b, 'burst', 'hold');
+    expect(b.attacker.burstUsed).toBe(true);
+    expect(canBurst(s, b.attacker, b.defender)).toBe(false);
 
     const s2 = newGame('andor', 5);
     s2.heroes.elayne.location = 'twoRivers';
     const b2 = startMarch(s2, 'twoRivers', 'jehannah', 20, 'elayne');
     if (!isBattle(b2)) throw new Error('expected battle');
     expect(b2.defender.heroId).toBe('asunawa');
-    expect(canWeave(s2, b2.attacker, b2.defender)).toBe(false);
+    expect(canBurst(s2, b2.attacker, b2.defender)).toBe(false);
   });
 });
 
@@ -119,7 +119,7 @@ describe('channelers rest', () => {
     s.provinces.baerlon.troops = 60;
     const b = startMarch(s, 'baerlon', 'caralain', 60, 'elayne');
     if (!isBattle(b)) throw new Error('expected battle');
-    battleRound(s, b, 'weave', 'hold');
+    battleRound(s, b, 'burst', 'hold');
     b.over = true;
     b.result = result;
     resolveBattle(s, b);
@@ -148,7 +148,7 @@ describe('channelers rest', () => {
     const b = startMarch(s, 'haddon', 'illian', 20, 'rodrivar');
     if (!isBattle(b)) throw new Error('expected battle');
     expect(b.defender.heroId).toBe('brend');
-    battleRound(s, b, 'retreat', 'weave');
+    battleRound(s, b, 'retreat', 'burst');
     expect(b.result).toBe('retreat');
     resolveBattle(s, b);
     expect(s.heroes.brend.restUntil).toBe(seasonNumber(s) + 2);
@@ -160,7 +160,7 @@ describe('channelers rest', () => {
     const b = startMarch(s, 'caralain', 'shienar', 20, 'elayne');
     if (!isBattle(b)) throw new Error('expected battle');
     expect(b.attacker.heroId).toBe('elayne');
-    expect(canWeave(s, b.attacker, b.defender)).toBe(false);
+    expect(canBurst(s, b.attacker, b.defender)).toBe(false);
   });
 
   it('a save from before rest periods counts every lord as rested', () => {
@@ -424,7 +424,7 @@ describe('captives', () => {
     Object.assign(s.heroes.moiraine, { owner: 'cairhien', location: 'cairhien' });
     handleBeatenLords(s, 'cairhien', 'andor', null);
     exileCaptive(s, 'moiraine');
-    expect(petitionTower(s, 'andor')).toMatchObject({ ok: true, heroId: 'lan' });
+    expect(petitionConclave(s, 'andor')).toMatchObject({ ok: true, heroId: 'lan' });
   });
 
   it('an AI captor tries once to win the captive over, else holds them for ransom', () => {
@@ -619,10 +619,10 @@ describe('diplomacy and the Pattern', () => {
 
   it('the White Tower sends Aes Sedai for gold', () => {
     const s = newGame('cairhien', 2);
-    const r = petitionTower(s, 'cairhien');
+    const r = petitionConclave(s, 'cairhien');
     expect(r.ok).toBe(true);
     expect(s.heroes.moiraine.owner).toBe('cairhien');
-    expect(petitionTower(newGame('amadicia', 2), 'amadicia').ok).toBe(false);
+    expect(petitionConclave(newGame('amadicia', 2), 'amadicia').ok).toBe(false);
   });
 
   it('envoys can sway an enemy lord: the capital acts, the gold is spent, the lord rides to the capital', () => {

@@ -1,3 +1,4 @@
+import { MENACE, START_YEAR, TEXT } from './setting';
 import type { Faction, FactionId, GameState, Hero, Owner, Province } from './types';
 
 /**
@@ -139,40 +140,27 @@ type HeroSeed = [id: string, name: string, title: string, owner: Owner, location
 
 const HEROES: HeroSeed[] = [
   ['morgase', 'Morgase', 'Queen of Andor', 'andor', 'caemlyn', 5, 2],
-  ['bryne', 'Gareth Bryne', 'Captain-General', 'andor', 'whitebridge', 9, 0, ['blademaster']],
+  ['bryne', 'Gareth Bryne', 'Captain-General', 'andor', 'whitebridge', 9, 0, ['master']],
   ['elayne', 'Elayne', 'Daughter-Heir', 'andor', 'baerlon', 3, 7],
   ['galldrian', 'Galldrian', 'King of Cairhien', 'cairhien', 'cairhien', 4, 0],
   ['barthanes', 'Barthanes', 'Lord of House Damodred', 'cairhien', 'eianrod', 5, 0],
   ['sunamon', 'Sunamon', 'High Lord of Tear', 'tear', 'tear', 5, 0],
-  ['rodrivar', 'Rodrivar', 'Captain of the Defenders', 'tear', 'haddon', 7, 0, ['blademaster']],
+  ['rodrivar', 'Rodrivar', 'Captain of the Defenders', 'tear', 'haddon', 7, 0, ['master']],
   ['brend', 'Lord Brend', 'Lord of Illian', 'illian', 'illian', 8, 9],
   ['gregorin', 'Gregorin', 'Council of Nine', 'illian', 'lugard', 5, 0],
   ['niall', 'Pedron Niall', 'Lord Captain Commander', 'amadicia', 'amador', 8, 0],
-  ['asunawa', 'Asunawa', 'High Inquisitor', 'amadicia', 'jehannah', 4, 0, ['questioner']],
+  ['asunawa', 'Asunawa', 'High Inquisitor', 'amadicia', 'jehannah', 4, 0, ['silencer']],
   ['baalzamon', 'Ba’alzamon', 'Heart of the Dark', 'shadow', 'blightE', 7, 10],
   ['fade', 'The Eyeless', 'Myrddraal', 'shadow', 'blightW', 7, 0, ['fear']],
   // Recruited from the White Tower by petition, in this order.
   ['moiraine', 'Moiraine', 'Aes Sedai of the Blue', 'neutral', null, 4, 8],
-  ['lan', 'Lan', 'Warder, uncrowned king', 'neutral', null, 10, 0, ['warder', 'blademaster']],
+  ['lan', 'Lan', 'Warder, uncrowned king', 'neutral', null, 10, 0, ['guardian', 'master']],
   ['verin', 'Verin', 'Aes Sedai of the Brown', 'neutral', null, 2, 7],
   // Revealed to whoever holds the Two Rivers, one per year.
-  ['perrin', 'Perrin', 'Wolfbrother', 'neutral', null, 8, 0, ['taveren']],
-  ['mat', 'Mat', 'Gambler of the Band', 'neutral', null, 8, 0, ['taveren']],
-  ['rand', 'Rand', 'The Dragon Reborn', 'neutral', null, 7, 10, ['taveren', 'blademaster']],
+  ['perrin', 'Perrin', 'Wolfbrother', 'neutral', null, 8, 0, ['fated']],
+  ['mat', 'Mat', 'Gambler of the Band', 'neutral', null, 8, 0, ['fated']],
+  ['rand', 'Rand', 'The Dragon Reborn', 'neutral', null, 7, 10, ['fated', 'master']],
 ];
-
-/** Each nation's head. A ruler never answers another nation's envoys. */
-export const RULERS: Record<FactionId, string> = {
-  andor: 'morgase',
-  cairhien: 'galldrian',
-  tear: 'sunamon',
-  illian: 'brend',
-  amadicia: 'niall',
-  shadow: 'baalzamon',
-};
-
-export const TOWER_RECRUITS = ['moiraine', 'lan', 'verin'];
-export const TAVEREN = ['perrin', 'mat', 'rand'];
 
 export function newGame(player: FactionId, seed = Date.now() % 2147483647): GameState {
   const provinces: Record<string, Province> = {};
@@ -185,21 +173,21 @@ export function newGame(player: FactionId, seed = Date.now() % 2147483647): Game
   }
   const factions = {} as Record<FactionId, Faction>;
   for (const f of Object.values(FACTIONS)) {
-    factions[f.id] = { ...f, gold: f.id === 'shadow' ? 0 : 120, alive: true };
+    factions[f.id] = { ...f, gold: f.id === MENACE ? 0 : 120, alive: true };
   }
   return {
     seed,
     rngState: seed,
-    year: 998,
+    year: START_YEAR,
     seasonIndex: 0,
     player,
     provinces,
     heroes,
     factions,
     truces: {},
-    log: [`The Wheel turns. You lead ${factions[player].name}.`],
+    log: [TEXT.opening(factions[player].name)],
     winner: null,
-    towerPetitions: 0,
-    taverenRevealed: 0,
+    petitions: 0,
+    fatedRevealed: 0,
   };
 }

@@ -4,6 +4,8 @@
  * canvases at native size and scaled up with `image-rendering: pixelated`.
  */
 import { TERRAIN_SITES } from './data';
+import { LOOKS, RAMPS, SILENCER_BADGE } from './looks';
+import { MENACE } from './setting';
 import type { GameState, Hero, Owner } from './types';
 
 export const SCALE = 4; // world units per map pixel
@@ -12,17 +14,6 @@ export const RH = 175;
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-
-/** Each owner gets a three-step ramp: highlight, base, shadow. */
-export const RAMPS: Record<Owner, [string, string, string]> = {
-  andor: ['#f08070', '#c83c30', '#701c20'],
-  cairhien: ['#f8e070', '#d8a028', '#7c5010'],
-  tear: ['#9ca8e0', '#5060a8', '#26285c'],
-  illian: ['#90e070', '#40a040', '#1c5428'],
-  amadicia: ['#ffffff', '#d0ccc0', '#787068'],
-  shadow: ['#a05878', '#5c2040', '#28081c'],
-  neutral: ['#d8c898', '#a89468', '#5c4c30'],
-};
 
 const SEA: RGB[] = [hex('#2848a0'), hex('#203c88'), hex('#5878d0')]; // base, deep, foam
 const PEAK: RGB[] = [hex('#a09078'), hex('#706050'), hex('#40342c'), hex('#f0f0f8')]; // rock, shade, dark, snow
@@ -182,39 +173,6 @@ function drawPeak(ctx: CanvasRenderingContext2D, x: number, y: number) {
 
 // ---------- portraits ----------
 
-type HairStyle = 'short' | 'long' | 'bald' | 'hood' | 'crown' | 'beard' | 'helm';
-interface Look {
-  skin: string;
-  hair: string;
-  style: HairStyle;
-  cloth: string;
-  accent: string;
-  eyes?: string;
-  aura?: string;
-}
-
-const LOOKS: Record<string, Look> = {
-  morgase: { skin: '#f0c8a0', hair: '#e8b030', style: 'crown', cloth: '#c83c30', accent: '#f8f0e0' },
-  bryne: { skin: '#d8a880', hair: '#a0a0a0', style: 'beard', cloth: '#c83c30', accent: '#d0d0d8' },
-  elayne: { skin: '#f8d8b8', hair: '#e89838', style: 'long', cloth: '#f8f0f0', accent: '#c83c30', aura: '#a0e0ff' },
-  galldrian: { skin: '#e8c098', hair: '#302018', style: 'crown', cloth: '#d8a028', accent: '#203048' },
-  barthanes: { skin: '#e8c098', hair: '#403020', style: 'short', cloth: '#30a040', accent: '#d8a028' },
-  sunamon: { skin: '#c89870', hair: '#181010', style: 'beard', cloth: '#202020', accent: '#d8a028' },
-  rodrivar: { skin: '#c08860', hair: '#585868', style: 'helm', cloth: '#202020', accent: '#d8a028' },
-  brend: { skin: '#e0b090', hair: '#685040', style: 'short', cloth: '#40a040', accent: '#f8d040', eyes: '#f8f8f8', aura: '#ff6060' },
-  gregorin: { skin: '#d8a880', hair: '#706050', style: 'beard', cloth: '#40a040', accent: '#f8f0e0' },
-  niall: { skin: '#e0c0a0', hair: '#e8e8e8', style: 'short', cloth: '#f0f0f0', accent: '#f8d040' },
-  asunawa: { skin: '#d8b8a0', hair: '#a8a8a8', style: 'bald', cloth: '#f0f0f0', accent: '#d02020' },
-  baalzamon: { skin: '#381820', hair: '#100810', style: 'hood', cloth: '#200810', accent: '#d02020', eyes: '#ff8020', aura: '#ff4020' },
-  fade: { skin: '#e8e8f0', hair: '#101010', style: 'hood', cloth: '#101018', accent: '#303040', eyes: '#e8e8f0' },
-  moiraine: { skin: '#f0d0b0', hair: '#201810', style: 'long', cloth: '#3050c0', accent: '#a0c8ff', aura: '#a0e0ff' },
-  lan: { skin: '#c8a080', hair: '#383028', style: 'short', cloth: '#708070', accent: '#a0b0a0' },
-  verin: { skin: '#e0b898', hair: '#806048', style: 'short', cloth: '#806040', accent: '#c0a070', aura: '#a0e0ff' },
-  perrin: { skin: '#c89868', hair: '#503820', style: 'beard', cloth: '#806030', accent: '#f8d040', eyes: '#f8d040' },
-  mat: { skin: '#e0b890', hair: '#583820', style: 'short', cloth: '#304060', accent: '#c0a050' },
-  rand: { skin: '#f0c8a0', hair: '#c05020', style: 'short', cloth: '#c02020', accent: '#f8d040', eyes: '#80b0c0', aura: '#ffffff' },
-};
-
 const portraitCache = new Map<string, string>();
 
 export function portrait(h: Hero): string {
@@ -258,7 +216,7 @@ export function portrait(h: Hero): string {
   rect(10, 10, 1, 1, shade(look.skin, 0.85));
   rect(10, 5, 1, 5, shade(look.skin, 0.85));
   // eyes and mouth
-  if (h.id !== 'fade') {
+  if (!look.eyeless) {
     px(6, 7, look.eyes ?? '#181018');
     px(9, 7, look.eyes ?? '#181018');
   }
@@ -315,12 +273,8 @@ export function portrait(h: Hero): string {
       px(10, 6, hair);
       break;
   }
-  // a crook on the High Inquisitor's cloak
-  if (h.traits.includes('questioner')) {
-    px(4, 13, '#d02020');
-    px(4, 14, '#d02020');
-    px(3, 12, '#d02020');
-    px(4, 12, '#d02020');
+  if (h.traits.includes('silencer')) {
+    for (const [x, y] of SILENCER_BADGE.pixels) px(x, y, SILENCER_BADGE.color);
   }
   const url = cv.toDataURL();
   portraitCache.set(h.id, url);
@@ -331,21 +285,21 @@ export function portrait(h: Hero): string {
 
 const spriteCache = new Map<string, string>();
 
-/** An 8x8 soldier (or Trolloc) in the owner's colors, facing right or left. */
+/** An 8x8 soldier (or menace creature) in the owner's colors, facing right or left. */
 export function soldier(owner: Owner, facingLeft: boolean): string {
   const key = `${owner}:${facingLeft}`;
   const hit = spriteCache.get(key);
   if (hit) return hit;
   const [hi, base, dark] = RAMPS[owner];
   const art =
-    owner === 'shadow'
+    owner === MENACE
       ? ['h....h..', '.kkkk...', '.kekk.s.', 'bbbbb.s.', 'bbbbbbs.', '.bbbb.s.', '.b..b...', 'dd..dd..']
       : ['..ccc...', '..kkk..s', '..kek..s', '.bbbbb.s', 'b.bhb.ss', '..bbb..s', '..b.b...', '.dd.dd..'];
   const col: Record<string, string> = {
     c: base,
-    h: owner === 'shadow' ? '#d8d0b0' : hi,
-    k: owner === 'shadow' ? '#685848' : '#f0c8a0',
-    e: owner === 'shadow' ? '#ff4020' : '#181018',
+    h: owner === MENACE ? '#d8d0b0' : hi,
+    k: owner === MENACE ? '#685848' : '#f0c8a0',
+    e: owner === MENACE ? '#ff4020' : '#181018',
     b: base,
     d: dark,
     s: '#d0d8e8',

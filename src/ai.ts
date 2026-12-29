@@ -8,22 +8,23 @@ import {
   fortify,
   isBattle,
   isHostile,
-  canChannel,
+  burstReady,
   neighbors,
-  petitionTower,
+  petitionConclave,
   rand,
   recruit,
   resolveBattle,
   startMarch,
   transfer,
 } from './rules';
+import { CONCLAVE, MENACE, START_YEAR, TEXT } from './setting';
 import type { BattleState, FactionId, GameState, Owner, Province } from './types';
 
 /** Rough fighting value of a garrison, counting its commander and walls. */
 function garrisonValue(s: GameState, p: Province, defending: boolean): number {
   const h = bestHero(s, p.id);
-  // a channeler resting after a Weave fights on their war rating alone
-  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && canChannel(s, h) ? 0.25 : 0);
+  // a lord resting after a burst fights on their war rating alone
+  const heroMult = 1 + (h?.war ?? 2) * 0.06 + (h && burstReady(s, h) ? 0.25 : 0);
   return p.troops * heroMult * (defending ? 1 + 0.15 * p.defense : 1);
 }
 
@@ -31,7 +32,7 @@ function garrisonValue(s: GameState, p: Province, defending: boolean): number {
 export interface TurnEvent {
   province: string;
   owner: Owner;
-  kind: 'attack' | 'move' | 'recruit' | 'develop' | 'fortify' | 'feast' | 'tower' | 'rest';
+  kind: 'attack' | 'move' | 'recruit' | 'develop' | 'fortify' | 'feast' | 'petition' | 'rest';
   text: string;
   target?: string;
   battle?: BattleState;
@@ -43,7 +44,7 @@ export interface TurnEvent {
 export function attackText(s: GameState, b: BattleState): string {
   const sent = b.sent;
   const hero = b.attacker.heroId ? s.heroes[b.attacker.heroId] : null;
-  const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${b.attacker.owner === 'shadow' ? 'Trollocs' : 'soldiers'}`;
+  const lead = hero ? `${hero.name} leads ${sent}` : `${sent} ${b.attacker.owner === MENACE ? TEXT.menaceTroops : 'soldiers'}`;
   const from = s.provinces[b.from].name;
   const to = s.provinces[b.to].name;
   if (!b.over) return `${lead} from ${from} against ${to}!`;
@@ -61,15 +62,15 @@ export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
   const ev = (kind: TurnEvent['kind'], text: string, extra: Partial<TurnEvent> = {}): TurnEvent => ({ province: id, owner: who, kind, text, ...extra });
   if (!canAct(s, id, who)) return ev('rest', `${p.name} waits.`);
 
-  const reckless = who === 'shadow' ? 0.95 : 1.5;
+  const reckless = who === MENACE ? 0.95 : 1.5;
   // the first two seasons are a grace period: nobody marches on the player yet
-  const grace = s.year === 998 && s.seasonIndex < 2;
+  const grace = s.year === START_YEAR && s.seasonIndex < 2;
   const gold = s.factions[who].gold;
 
-  // Capital diplomacy: sometimes court the White Tower.
-  if (who !== 'shadow' && s.factions[who].capital === id && gold > 180 && rand(s) < 0.25) {
-    const r = petitionTower(s, who);
-    if (r.ok && r.heroId) return ev('tower', `${s.heroes[r.heroId].name} of the White Tower arrives in ${p.name}.`);
+  // Capital diplomacy: sometimes petition the conclave.
+  if (who !== MENACE && s.factions[who].capital === id && gold > 180 && rand(s) < 0.25) {
+    const r = petitionConclave(s, who);
+    if (r.ok && r.heroId) return ev('petition', TEXT.conclaveArrives(s.heroes[r.heroId].name, p.name));
   }
 
   const hostile = neighbors(id)
@@ -80,7 +81,7 @@ export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
   const mine = garrisonValue(s, p, false);
   const targets = hostile
     .filter((t) => !(grace && t.owner === s.player))
-    .filter((t) => !(t.id === 'tarValon' && t.owner === 'neutral' && who !== 'shadow' && mine < 200))
+    .filter((t) => !(t.id === CONCLAVE.seat && t.owner === 'neutral' && who !== MENACE && mine < 200))
     .map((t) => ({ t, ratio: (mine * 0.8) / Math.max(1, garrisonValue(s, t, true)) }))
     .filter(({ ratio }) => ratio >= reckless)
     .sort((a, b) => b.ratio - a.ratio);
@@ -100,12 +101,12 @@ export function aiProvinceTurn(s: GameState, id: string): TurnEvent {
     }
   }
 
-  // 2. Interior provinces push troops to the front (the Shadow does nothing else).
+  // 2. Interior provinces push troops to the front (the menace does nothing else).
   if (!hostile.length && p.troops > 30) {
     const front = pushToFront(s, who, p);
     if (front) return ev('move', `${p.name} sends troops to ${s.provinces[front].name}.`, { target: front });
   }
-  if (who === 'shadow') return ev('rest', `Trollocs mass in ${p.name}.`);
+  if (who === MENACE) return ev('rest', TEXT.menaceRests(p.name));
 
   const threat = hostile.reduce((m, t) => Math.max(m, t.owner === 'neutral' ? 0 : t.troops), 0);
 
